@@ -285,7 +285,7 @@ the bar reads that. Nothing is sent anywhere, no account is touched, and *Discon
 Claude Code reads its extensions when a conversation starts. One that was open before *Connect* needs `/reload-plugins`; the panel says so until the first numbers are there.
 
 Until it has spoken for the first time there is `~/.claude.json`, where Claude Code sometimes keeps the last numbers it has seen. They are shown with their age. The desktop app keeps a
-history of the percentages (`plan-usage-history.json`), which is read too once Claude has been connected; it does not say when they start over. Its other files hold a session and are not looked at.
+history of the percentages (`plan-usage-history.json`), which is read too once Claude has been connected (as Smooth 0.6 does); it does not say when they start over. Its other files hold a session and are not looked at.
 
 ## Uninstalling
 

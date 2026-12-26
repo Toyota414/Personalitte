@@ -5,7 +5,8 @@ escrito em Rust: não precisa instalar, não usa navegador por dentro e não ped
 
 > **Este projeto é um fork do [Smooth](https://github.com/fursonek/smooth)**, criado por [fursonek](https://github.com/fursonek) e por
 > [quem contribui com ele](https://github.com/fursonek/smooth/graphs/contributors). A barra, o menu Iniciar, os painéis e o motor de desenho são obra
-> deles. Aqui entraram o Explorador de Arquivos, os limites do Claude, o português e alguns ajustes. Se você gostou da barra, deixe uma estrela lá também.
+> deles. Aqui entraram o Explorador de Arquivos, os limites do Claude também fora do terminal, uma tradução para o português e alguns ajustes. O Smooth
+> continua crescendo por conta própria, e a versão mais nova dele já tem português e outros idiomas. Se você gostou da barra, deixe uma estrela lá também.
 
 ![O Explorador de Arquivos em ilhas](docs/images/explorador.jpg)
 ![A barra](docs/images/barra.jpg)
@@ -116,7 +117,8 @@ suas? Está em [docs/PUBLICAR.md](docs/PUBLICAR.md).
 ## Licença
 
 Este programa é uma versão modificada do [Smooth](https://github.com/fursonek/smooth) 0.5.0 (revisão `54532c4`), alterada a partir de 26 de dezembro de 2026. O Explorador
-de Arquivos, os limites do Claude, o português e o arquivo de identidade foram acrescentados aqui; a barra, o Iniciar e o resto são obra de quem fez o Smooth.
+de Arquivos, a extensão que passa os limites do Claude, esta tradução para o português e o arquivo de identidade foram acrescentados aqui; a barra, o Iniciar e o resto são
+obra de quem fez o Smooth. A leitura do histórico que o app do Claude guarda veio do Smooth 0.6 (revisão `b4a0cf3`).
 
 Como o Smooth, ele é software livre sob a [GNU GPL, versão 3](LICENSE): pode usar, mudar, dar e vender, mas quem receber o programa tem direito ao código-fonte, sob a mesma
 licença. `motion`, `shapes` e `compose` também podem ser usados sob MIT ou Apache 2.0. Clima por [Open-Meteo](https://open-meteo.com), CC BY 4.0.

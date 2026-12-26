@@ -15,7 +15,8 @@ A primeira versão, feita a partir do Smooth 0.5.
 - Cada pasta guarda a sua própria ordem (nome, data, tipo ou tamanho). Em *Exibição e ordem* dá para usar a mesma em todas.
 - 7-Zip e WinRAR direto no botão direito, para compactar e extrair, e *Abrir com* com a lista dos programas que servem.
 - O pincel no alto da janela muda o visual: ilhas ou painel, preto ou vidro, cantos, tamanho, espaço e cor das pastas.
-- Os limites do Claude aparecem na barra ao lado dos do Codex. É só clicar uma vez em Conectar, em Configurações → Limites de IA.
+- Os limites do Claude chegam também do app e do VS Code, e não só do terminal. É só clicar uma vez em Conectar, em Configurações → Limites de IA.
+  A leitura do histórico que o app do Claude guarda veio do Smooth 0.6.
 - O botão do Windows fica onde você quiser: à esquerda ou à direita dos apps, ou sozinho em um canto da tela. A escolha está em
   Configurações → Barra.
 - O programa abre em português.

@@ -14,7 +14,12 @@ $name = ($line -split '=', 2)[1].Trim().Trim('"').Trim()
 $file = $name -creplace '[^A-Za-z0-9_-]', ''
 if (-not $file) { $file = 'app' }
 
-cargo build --release --locked -p smooth-shell
+# Sem isto, o .exe levaria os nomes das pastas de quem montou.
+$home_ = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$before = $env:CARGO_ENCODED_RUSTFLAGS
+$flags = @("$env:RUSTFLAGS" -split ' ' | Where-Object { $_ }) + "--remap-path-prefix=$home_=cargo" + "--remap-path-prefix=$PSScriptRoot=." + '-Clink-arg=/PDBALTPATH:app.pdb'
+$env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
+try { cargo build --release --locked -p smooth-shell } finally { $env:CARGO_ENCODED_RUSTFLAGS = $before }
 if ($LASTEXITCODE) { throw 'Não compilou. O motivo está logo acima.' }
 
 New-Item -ItemType Directory -Force dist | Out-Null
