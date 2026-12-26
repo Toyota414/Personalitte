@@ -251,6 +251,9 @@ our own that could differ.
 
 ## In the place of Explorer
 
+The process ends with its last window. A copy that is still going on, or a question of Windows on the screen, keeps it for as long as that takes. What Windows or an add-on
+only claims to need keeps it for three minutes: some never say that they are finished.
+
 With *Open every folder here* the icon, Win+E and paths opened from the bar go straight to our file manager. Everything else that opens a folder asks Explorer, and Explorer cannot be
 told to leave that to somebody else without writing to the registry for good, or putting code into it. So `platform/explorer.rs` lets it happen:
 

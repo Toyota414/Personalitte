@@ -198,6 +198,21 @@ pub fn pid(h: HWND) -> u32 {
     unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
     p
 }
+/// Whether this program itself has anything on the screen, a question of Windows on one of its threads included.
+pub fn shows() -> bool {
+    unsafe extern "system" fn look(h: HWND, found: LPARAM) -> BOOL {
+        unsafe {
+            let mine = pid(h) == std::process::id() && IsWindowVisible(h).as_bool();
+            *(found.0 as *mut bool) |= mine;
+            (!mine).into()
+        }
+    }
+    let mut found = false;
+    unsafe {
+        let _ = EnumWindows(Some(look), LPARAM(&mut found as *mut _ as isize));
+    }
+    found
+}
 pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))).as_bool() }
 }

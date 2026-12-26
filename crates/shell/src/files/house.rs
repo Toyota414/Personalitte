@@ -23,7 +23,7 @@ use smooth_motion::{Motion, Speed, Style};
 use smooth_platform::folder::{self, Job, Thrown, Trouble, Watch};
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{self, hwnd, thread};
-use smooth_platform::{apps, clipboard, pack};
+use smooth_platform::{apps, clipboard, pack, wins};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -62,6 +62,8 @@ pub enum Tick {
     Roll,
     /// Nothing has happened for a while: give back what is only kept for speed.
     Trim,
+    /// The last window is closed, and something that was started here is not finished.
+    Leave,
 }
 
 /// One window.
@@ -88,6 +90,9 @@ enum Fading {
     Pop(Pop),
     Bubble(Bubble),
 }
+
+/// Enough to answer when Windows asks whether a program may change the computer; it takes the question back after two minutes.
+const LEAVE: Duration = Duration::from_secs(180);
 
 pub struct House {
     pub gfx: Rc<Gfx>,
@@ -123,6 +128,8 @@ pub struct House {
     /// This is only a test: keep out of the way.
     quiet: bool,
     pub jobs: HashMap<u64, super::deeds::Origin>,
+    /// Since when there is no window.
+    empty: Option<Instant>,
 }
 
 thread_local! {
@@ -242,6 +249,7 @@ impl House {
             turned: 0,
             quiet: std::env::var_os("SMOOTH_TEST").is_some(),
             jobs: HashMap::new(),
+            empty: None,
         };
         h.look();
         // The side is there from the first moment; the disks take a little longer.
@@ -251,9 +259,11 @@ impl House {
         h.clipboard();
         Ok(h)
     }
-    /// The last window is closed, and nothing that was started still needs us.
+    /// The last window is closed, and nothing that was started still needs us. Windows and the add-ons of other programs do not
+    /// always say that they are finished. When nothing of theirs is on the screen, they get some time and no more.
     fn done(&self) -> bool {
-        self.rooms.is_empty() && self.fading.is_empty() && self.jobs.is_empty() && !folder::busy()
+        let quiet = self.rooms.is_empty() && self.fading.is_empty() && self.jobs.is_empty();
+        quiet && (!folder::busy() || self.empty.is_some_and(|t| t.elapsed() > LEAVE) && !wins::shows())
     }
     pub fn id(&mut self) -> u64 {
         self.ids += 1;
@@ -441,6 +451,8 @@ impl House {
         if self.rooms.is_empty() {
             self.save();
             self.cancel(Tick::Save);
+            self.empty = Some(Instant::now());
+            self.later(Tick::Leave, 2000);
         }
     }
     /// Remember where the window was, for the next one.
@@ -1102,6 +1114,9 @@ impl House {
             Tick::Spring => self.spring(),
             Tick::Roll => self.roll(),
             Tick::Trim => self.gfx.trim(),
+            // This alone is enough: whether we are done is asked after everything that happens.
+            Tick::Leave if self.rooms.is_empty() => self.later(Tick::Leave, 2000),
+            Tick::Leave => {}
         }
     }
 

@@ -32,6 +32,7 @@ Traz tudo o que o Smooth 0.6 tem de novo. O que já era nosso continua: o Explor
 - O Iniciar do Windows não deve mais abrir junto com o nosso em jogos como o Counter-Strike 2, com o PC ocupado ou com o PowerToys.
 - Wi-Fi com WPA3 e redes antigas, brilho da tela na bateria e o som das notificações do Windows.
 - Fechar uma janela no Alt+Tab não deixa mais um buraco no lugar dela.
+- O Explorador podia continuar aberto por trás, sem nenhuma janela, depois de abrir um programa por ele. Agora sai sozinho em até três minutos.
 - Uma cópia com mais de 500 arquivos fica inteira.
 - Jogos da Steam aparecem uma vez só no Iniciar.
 
