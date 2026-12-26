@@ -35,7 +35,7 @@ A cada versão nova:
 powershell -ExecutionPolicy Bypass -File .\publish.ps1 0.2.0
 ```
 
-O GitHub testa, monta o `.exe` e publica. O programa de cada pessoa procura versões novas a cada seis horas, avisa na barra e mostra o que mudou. Um clique em
+O GitHub testa, monta o `.exe` e publica, junto com o `SHA256SUMS.txt`, que serve para conferir o arquivo baixado. O programa de cada pessoa procura versões novas a cada seis horas, avisa na barra e mostra o que mudou. Um clique em
 *Atualizar agora* baixa, confere a soma SHA-256, troca o arquivo e reabre em um ou dois segundos. Se a versão nova não abrir, a antiga volta sozinha. Nada é
 instalado sem esse clique.
 

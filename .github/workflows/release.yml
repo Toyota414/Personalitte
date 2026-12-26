@@ -37,5 +37,7 @@ jobs:
           said="$(dist/*.exe --version | tr -d '\r')"
           test "${said##* }" = "${TAG#v}"
           echo "TITLE=$said" >> "$GITHUB_ENV"
+      - run: sha256sum --check --strict SHA256SUMS.txt
+        working-directory: dist
       # Running copies look for the one .exe of a release, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" dist/*.exe --verify-tag --title "$TITLE" --notes-file notes.md
+      - run: gh release create "$TAG" dist/*.exe dist/SHA256SUMS.txt --verify-tag --title "$TITLE" --notes-file notes.md

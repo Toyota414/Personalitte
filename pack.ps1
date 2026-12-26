@@ -33,6 +33,9 @@ if (Test-Path $exe) {
     }
 }
 Copy-Item target\release\app.exe $exe
+# Para qualquer um conferir se o que baixou é o original: sha256sum --check SHA256SUMS.txt
+$sum = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\SHA256SUMS.txt'), "$sum  $file.exe`n")
 $mb = (Get-Item $exe).Length / 1MB
 Write-Host ('Pronto: {0} ({1:N1} MB)' -f $exe, $mb)
 

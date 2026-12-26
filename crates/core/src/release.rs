@@ -213,6 +213,12 @@ mod tests {
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth.zip".into()), None);
+        let sums = |v: &mut Value| {
+            let mut a = v["assets"][0].clone();
+            a["name"] = "SHA256SUMS.txt".into();
+            v["assets"].as_array_mut().unwrap().insert(0, a)
+        };
+        assert!(answer(sums).is_some(), "a list of sums beside the program changes nothing");
         // Two programs: nobody can tell which one is meant.
         assert_eq!(
             answer(|v| {

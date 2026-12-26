@@ -20,6 +20,12 @@ escrito em Rust: não precisa instalar, não usa navegador por dentro e não ped
 Cada versão pronta fica em [Releases](https://github.com/Toyota414/Personalitte/releases): é só baixar o `.exe` e abrir. Ele não tem assinatura digital, então o Windows pode avisar
 na primeira vez. Para montar o seu a partir do código, veja [Para mexer no código](#para-mexer-no-código).
 
+Para conferir se o arquivo que você baixou é o original, rode isto na pasta dele e compare com o `SHA256SUMS.txt` da mesma versão:
+
+```powershell
+(Get-FileHash .\Personalitte.exe).Hash.ToLower()
+```
+
 ## Como usar
 
 Abra o `.exe` e ele já funciona. Para fechar: clique com o botão direito na barra, ou *Configurações → Sobre → Sair*. A barra do Windows volta na hora.
