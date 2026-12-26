@@ -4,8 +4,8 @@
 # Letras, números, espaço, "-" e "_".
 name = "Personalitte"
 
-# Idioma em que o programa abre: "pt", "en", "pl", ou "auto" para seguir o Windows de cada
-# pessoa. Quem quiser troca em Configurações → Geral → Idioma.
+# Idioma em que o programa abre: "pt", "en" ou outro de `crates/core/src/lang`, ou "auto"
+# para seguir o Windows de cada pessoa. Quem quiser troca em Configurações → Geral → Idioma.
 language = "pt"
 
 # Repositório do GitHub de onde as pessoas recebem as versões novas, no formato

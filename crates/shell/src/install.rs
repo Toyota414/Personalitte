@@ -115,7 +115,7 @@ fn stop(file: &Path) -> Done {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(wrong(tr("{app} is still running")))
+    Err(wrong(tr("Smooth is still running")))
 }
 
 /// Give a copy a shortcut and an entry in *Installed apps*.
@@ -175,7 +175,7 @@ pub fn refresh() {
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if ask(tr("Remove {app} from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if ask(tr("Remove Smooth from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
     let to = installed();
@@ -187,16 +187,16 @@ pub fn uninstall() -> Done {
     crate::claude::disconnect();
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut(APP));
-    if exe() == to {
-        crate::update::clean();
-    }
+    crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
+    } else if ours {
+        smooth_core::store::forget(&util::data_dir());
     }
-    ask(tr("{app} has been removed."), MB_OK | MB_ICONINFORMATION);
+    ask(tr("Smooth has been removed."), MB_OK | MB_ICONINFORMATION);
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.

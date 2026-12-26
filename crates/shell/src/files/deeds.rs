@@ -50,7 +50,7 @@ fn what(v: &[String]) -> String {
                 short
             }
         }
-        _ => plural(v.len() as u64, "item", "items", ["element", "elementy", "elementów"], ["item", "itens"]),
+        _ => plural(v.len() as u64, "item", "items"),
     }
 }
 /// The folders in which something changes.

@@ -149,7 +149,7 @@ fn stage(name: &str, st: State) -> Option<(Hall, Pane, Option<Bill>)> {
             "work" => {
                 p.jobs = vec![Working {
                     id: 1,
-                    text: tr("Copying {}").replace("{}", &plural(12, "item", "items", ["element", "elementy", "elementów"], ["item", "itens"])),
+                    text: tr("Copying {}").replace("{}", &plural(12, "item", "items")),
                     done: 0.46,
                     since: Instant::now().checked_sub(std::time::Duration::from_secs(9)).unwrap_or_else(Instant::now),
                     stop: Default::default(),
@@ -159,7 +159,7 @@ fn stage(name: &str, st: State) -> Option<(Hall, Pane, Option<Bill>)> {
                 mark(&mut p, &[6, 10]);
                 p.ask = Some(Ask {
                     title: tr("Delete for good?").into(),
-                    text: tr("{} will not go to the recycle bin and cannot be brought back.").replace("{}", &plural(2, "item", "items", ["element", "elementy", "elementów"], ["item", "itens"])),
+                    text: tr("{} will not go to the recycle bin and cannot be brought back.").replace("{}", &plural(2, "item", "items")),
                     yes: tr("Delete").into(),
                     bad: true,
                     then: Then::EmptyBin,

@@ -2,6 +2,41 @@
 
 As versões do Smooth, de onde este programa veio, estão em [docs/smooth-changelog.md](docs/smooth-changelog.md).
 
+## 0.2.0
+
+Traz tudo o que o Smooth 0.6 tem de novo. O que já era nosso continua: o Explorador, o Alt+Tab sem animação e o botão do Windows onde você quiser.
+
+### Novo, vindo do Smooth 0.6
+
+- O programa fala 16 idiomas. A escolha está em Configurações → Geral. O Explorador e o que é só nosso existem em português, polonês e inglês; nos
+  outros idiomas essas partes aparecem em inglês.
+- Um botão que mostra a área de trabalho, no canto da tela. Outro clique traz as janelas de volta. Ele vem desligado: ligue "Mostrar área de trabalho"
+  em Configurações → Barra → Ilhas.
+- O Alt+Tab mostra também a foto das janelas minimizadas.
+- A tecla Windows e o Alt+Tab podem abrir os nossos também em jogos de tela cheia, conforme o que estiver em Configurações → Atalhos.
+- Win+N abre as notificações, Win+Ctrl+V o volume de cada app, e Ctrl+Esc o Iniciar.
+- Na lista do que você copiou, um botão apaga tudo o que não foi guardado, e a linha escolhida tem botões para copiar, guardar e apagar.
+- Um clique na capa ou no título da música abre o player dela.
+- Na lista de redes Wi-Fi, um botão procura de novo.
+- Os limites do Claude aparecem sozinhos quando o app dele está no PC. Ligar também o Claude Code continua valendo a pena: os números chegam a cada
+  resposta e com a hora em que renovam.
+
+### Melhor
+
+- A janela de configurações continua aberta enquanto você mexe em outras.
+- Códigos de login que chegam em notificações não são gravados no disco, a menos que você guarde um.
+- Os painéis abrem mais rápido, e as barras do player acompanham a música mesmo com o som baixo.
+
+### Corrigido
+
+- O Iniciar do Windows não deve mais abrir junto com o nosso em jogos como o Counter-Strike 2, com o PC ocupado ou com o PowerToys.
+- Wi-Fi com WPA3 e redes antigas, brilho da tela na bateria e o som das notificações do Windows.
+- Fechar uma janela no Alt+Tab não deixa mais um buraco no lugar dela.
+- Uma cópia com mais de 500 arquivos fica inteira.
+- Jogos da Steam aparecem uma vez só no Iniciar.
+
+A lista completa, com o nome das mais de cinquenta pessoas que fizeram o Smooth 0.6, está em docs/smooth-changelog.md. Obrigado a todas elas!
+
 ## 0.1.0
 
 A primeira versão, feita a partir do Smooth 0.5.

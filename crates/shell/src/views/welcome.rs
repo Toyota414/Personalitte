@@ -29,7 +29,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
         0 => {
             mark(ui, rect(a.x, a.y, 44.0, 44.0));
             a.cut_top(62.0);
-            ui.text(&format!("{} {}", tr("This is"), smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
+            ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(6.0);
             let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
             a.cut_top(h + 20.0);
@@ -89,7 +89,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ];
             if claude(st) {
                 let on = st.claude.on();
-                rows.push((tr("Limits of Claude"), tr("A small extension passes on two percentages, never your account"), on, Act::Claude(!on)));
+                rows.push((tr("Limits of Claude"), tr("A small extension passes on two percentages, never your account"), on, Act::Claude(if on { From::App } else { From::Code })));
             }
             for (t, s, on, act) in rows {
                 let r = a.cut_top(60.0).inset(0.0, 4.0);

@@ -10,6 +10,7 @@ pub mod g {
     //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
     pub const SEARCH: char = '\u{E721}';
+    pub const REFRESH: char = '\u{E72C}';
     pub const WIFI: [char; 5] = ['\u{EB5E}', '\u{E872}', '\u{E873}', '\u{E874}', '\u{E701}'];
     pub const ETHERNET: char = '\u{E839}';
     pub const OFFLINE: char = '\u{F384}';
@@ -104,7 +105,6 @@ pub mod g {
     pub const SHUT: char = '\u{E8BB}';
     pub const UNDO: char = '\u{E7A7}';
     pub const REDO: char = '\u{E7A6}';
-    pub const REFRESH: char = '\u{E72C}';
     pub const TERMINAL: char = '\u{E756}';
     pub const NEW_FOLDER: char = '\u{E8F4}';
     pub const ZIP: char = '\u{F012}';
@@ -343,21 +343,29 @@ impl<'a, 'p> Ui<'a, 'p> {
         s.glow = None;
         self.edit(a, f, placeholder, size);
     }
-    /// The text of a field, its selection and caret.
+    /// The text of a field, its selection, inline IME composition and caret.
     pub fn edit(&mut self, a: Rect, f: Field, placeholder: &str, size: f32) {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
         let on = self.st.field == Some(f);
         let secret = f == Field::WifiPassword;
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
-        let shown = mask(t.text.clone());
+        let shown = mask(if on { t.display_text() } else { t.text.clone() });
         if shown.is_empty() {
             self.text(placeholder, a, size, 400, self.c.faint);
         }
-        let x = |at: usize| self.p.measure(&mask(t.before(at)), size, 400);
-        let caret = x(t.caret);
-        let marked = t.selection();
-        let marked = (marked.0 != marked.1).then(|| (x(marked.0), x(marked.1)));
+        let x = |at: usize| {
+            let prefix: String = shown.chars().take(at).collect();
+            self.p.measure(&prefix, size, 400)
+        };
+        let caret = x(if on { t.display_caret() } else { t.caret });
+        let preedit = on.then(|| t.preedit_range()).flatten().map(|(l, r)| (x(l), x(r)));
+        let marked = if preedit.is_some() {
+            None
+        } else {
+            let m = t.selection();
+            (m.0 != m.1).then(|| (x(m.0), x(m.1)))
+        };
         // Keep the caret in view.
         let shift = (caret - a.w + 4.0).max(0.0);
         self.out.edits.push((f, rect(a.x - shift, a.y, a.w + shift, a.h), size));
@@ -367,6 +375,10 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         if !shown.is_empty() {
             self.text(&shown, rect(a.x - shift, a.y, a.w + shift + 1000.0, a.h), size, 400, self.c.text);
+        }
+        if let Some((l, r)) = preedit {
+            let y = a.cy() + size * 0.65;
+            self.p.fill(rect(a.x + l - shift, y, (r - l).max(2.0), 1.5), 0.75, self.c.accent.alpha(0.85));
         }
         self.p.unclip();
         if on {
@@ -474,5 +486,6 @@ pub fn bytes(n: u64) -> String {
         // Something is more than nothing.
         _ => ((n / K).ceil(), "KB"),
     };
-    format!("{} {u}", smooth_core::i18n::decimal(v, (v < 100.0 && u != "KB") as usize))
+    let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
+    format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
 }

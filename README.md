@@ -5,8 +5,8 @@ escrito em Rust: não precisa instalar, não usa navegador por dentro e não ped
 
 > **Este projeto é um fork do [Smooth](https://github.com/fursonek/smooth)**, criado por [fursonek](https://github.com/fursonek) e por
 > [quem contribui com ele](https://github.com/fursonek/smooth/graphs/contributors). A barra, o menu Iniciar, os painéis e o motor de desenho são obra
-> deles. Aqui entraram o Explorador de Arquivos, os limites do Claude também fora do terminal, uma tradução para o português e alguns ajustes. O Smooth
-> continua crescendo por conta própria, e a versão mais nova dele já tem português e outros idiomas. Se você gostou da barra, deixe uma estrela lá também.
+> deles. Aqui entraram o Explorador de Arquivos, os limites do Claude a cada resposta também fora do terminal e alguns ajustes. O Smooth continua
+> crescendo por conta própria, e esta versão já traz tudo do 0.6 dele. Se você gostou da barra, deixe uma estrela lá também.
 
 ![O Explorador de Arquivos em ilhas](docs/images/explorador.jpg)
 ![A barra](docs/images/barra.jpg)
@@ -43,8 +43,8 @@ Abra o `.exe` e ele já funciona. Para fechar: clique com o botão direito na ba
 **Iniciar com o Windows** é uma chave em *Configurações → Geral*, e também aparece na primeira vez que o programa abre. Se você mudar o `.exe` de
 pasta, abra ele uma vez e o Windows passa a usar o lugar novo.
 
-**O programa abre em português**, mesmo num Windows em outro idioma. Quem quiser inglês, polonês ou seguir o Windows troca em
-*Configurações → Geral → Idioma*.
+**O programa abre em português**, mesmo num Windows em outro idioma. São 16 idiomas, em *Configurações → Geral → Idioma*, ou o do
+Windows. O Explorador e o que é só daqui existem em português, polonês e inglês; nos outros idiomas essas partes aparecem em inglês.
 
 **O botão do Windows** pode ficar à esquerda ou à direita dos apps, ou sozinho em um dos cantos da tela. A escolha aparece na primeira abertura e
 depois fica em *Configurações → Barra*. No canto, o menu Iniciar abre logo acima do botão, e dá para arrastar o botão de um lado para o outro.
@@ -87,23 +87,24 @@ O programa não injeta nada no Explorer nem muda arquivos do sistema, para não 
 
 <img src="docs/images/limites.jpg" width="420" alt="Os limites do Claude e do Codex lado a lado">
 
-O Codex aparece sozinho. Para o Claude, clique uma vez em **Conectar**, em *Configurações → Limites de IA*. Isso põe uma extensão pequena no
+O Codex aparece sozinho, e o Claude também, se o aplicativo dele estiver no PC. Para ter os números a cada resposta, e com a hora em que o limite renova,
+escolha **Claude Code** em *Configurações → Limites de IA*. Isso põe uma extensão pequena no
 Claude Code (em `~/.claude/skills/bar-limits`), que vale para o aplicativo, o VS Code e o terminal. As conversas que já estavam abertas ainda não
 sabem dela: digite `/reload-plugins` nelas uma vez, ou feche o app do Claude e abra de novo. Os números chegam na próxima resposta do Claude.
 Até lá aparece o último número que o próprio app do Claude guardou, com a idade dele. A extensão grava só as porcentagens e a hora em que o limite
-renova, num arquivo no seu PC. Nenhuma senha ou sessão é lida, e *Desconectar* apaga tudo.
+renova, num arquivo no seu PC. Nenhuma senha ou sessão é lida, e escolher *App* ou *Desligado* apaga a extensão.
 
 ## Quanto pesa
 
-| | Smooth 0.5 | Personalitte 0.1 |
-|---|---|---|
-| O arquivo `.exe` | 3,4 MB | 4,5 MB, já com o Explorador dentro |
-| Memória da barra | 17 a 22 MB | 17 a 22 MB |
-| Memória do Explorador | não tem | 27 MB ao abrir, uns 20 MB parado, até 43 MB com centenas de arquivos e fotos |
-| Tempo para uma pasta aparecer | não tem | 80 a 100 ms |
-| Processador com o Explorador parado | não tem | nada |
+| | Personalitte 0.2 |
+|---|---|
+| O arquivo `.exe` | 5 MB, com o Explorador e os 16 idiomas dentro (o Smooth 0.6, sem o Explorador, tem 4 MB) |
+| Memória da barra | 17 MB parada, 27 MB depois de abrir o Iniciar |
+| Memória do Explorador | 23 MB ao abrir, 57 MB passando por centenas de arquivos e fotos, 22 MB quando para |
+| Tempo para uma pasta aparecer | 80 a 100 ms |
+| Processador com o Explorador parado | nada |
 
-Medido em 26 de dezembro de 2026, no mesmo PC e com as mesmas configurações. A memória é a que o Gerenciador de Tarefas mostra. Sem pasta aberta o Explorador
+Medido em 26 de dezembro de 2026, em um PC só. A memória é a que o Gerenciador de Tarefas mostra. Sem pasta aberta o Explorador
 não ocupa nada, porque ele só existe enquanto há uma janela. No Gerenciador aparece também um segundo processo, de 0,1 MB: ele só espera, para devolver a barra do Windows se
 o programa morrer. O `explorer.exe` do Windows continua aberto por baixo, porque é ele que cuida da área de trabalho.
 
@@ -122,9 +123,9 @@ suas? Está em [docs/PUBLICAR.md](docs/PUBLICAR.md).
 
 ## Licença
 
-Este programa é uma versão modificada do [Smooth](https://github.com/fursonek/smooth) 0.5.0 (revisão `54532c4`), alterada a partir de 26 de dezembro de 2026. O Explorador
-de Arquivos, a extensão que passa os limites do Claude, esta tradução para o português e o arquivo de identidade foram acrescentados aqui; a barra, o Iniciar e o resto são
-obra de quem fez o Smooth. A leitura do histórico que o app do Claude guarda veio do Smooth 0.6 (revisão `b4a0cf3`).
+Este programa é uma versão modificada do [Smooth](https://github.com/fursonek/smooth) 0.6.0 (revisão `f8599a8`), alterada a partir de 26 de dezembro de 2026. O Explorador
+de Arquivos, a extensão que passa os limites do Claude, os textos em `lang/own` e o arquivo de identidade foram acrescentados aqui; a barra, o Iniciar, as traduções e o resto são
+obra de quem fez o Smooth.
 
 Como o Smooth, ele é software livre sob a [GNU GPL, versão 3](LICENSE): pode usar, mudar, dar e vender, mas quem receber o programa tem direito ao código-fonte, sob a mesma
 licença. `motion`, `shapes` e `compose` também podem ser usados sob MIT ou Apache 2.0. Clima por [Open-Meteo](https://open-meteo.com), CC BY 4.0.

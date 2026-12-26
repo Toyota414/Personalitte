@@ -104,18 +104,22 @@ pub fn keep() {
     }
 }
 
-/// The history of percentages the Claude app keeps, the newest there is. Each edition of the app has a folder of its own.
-fn history() -> Option<String> {
+/// Where the Claude app keeps a history of percentages, the newest there is. Each edition of it has a folder of its own.
+fn history() -> Option<PathBuf> {
     let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
     let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
     let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join("plan-usage-history.json"));
-    read(&files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)?.1)
+    Some(files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)?.1)
 }
-/// What is known without asking anybody: from the extension, from what Claude Code itself remembers, and once it has been
-/// connected from the Claude app too.
+/// Does the Claude app write its limits down here?
+pub fn app() -> bool {
+    history().is_some()
+}
+/// What is known without asking anybody: from the extension, from what Claude Code itself remembers, and from the
+/// Claude app.
 pub fn plans(now: i64) -> impl Iterator<Item = Plan> {
     let kept = moved().unwrap_or_else(user).join(".claude.json");
-    read(&told(&home())).and_then(|t| claude_told(&t)).into_iter().chain(read(&kept).and_then(|t| claude_kept(&t, now))).chain(state().on().then(history).flatten().and_then(|t| claude_app(&t, now)))
+    read(&told(&home())).and_then(|t| claude_told(&t)).into_iter().chain(read(&kept).and_then(|t| claude_kept(&t, now))).chain(history().and_then(|f| claude_app(&read(&f)?, now)))
 }
 
 #[cfg(test)]

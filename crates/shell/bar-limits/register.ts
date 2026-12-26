@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 // Written by {app}, which shows these numbers on its bar. After an answer Claude Code says how much
 // of the plan is used; this passes on the percentages and when they start over, to one file on this
 // computer. Your messages, your files and your account are not looked at.
-// To take it away: "Disconnect" in the settings of {app}, or delete this folder.
+// To take it away: "Off" next to Claude in the settings of {app}, or delete this folder.
 const FILE = '{file}'
 
 export const register: Register = on => {

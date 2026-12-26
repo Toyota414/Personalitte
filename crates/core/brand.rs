@@ -5,7 +5,7 @@ struct Brand {
     name: String,
     /// The name as a file name: what the program is called in a release.
     file: String,
-    /// What it speaks until somebody chooses: `en`, `pl`, `pt`, or `auto` for the language of Windows.
+    /// What it speaks until somebody chooses: a code like `pt` or `en`, or `auto` for the language of Windows.
     language: String,
     repo: String,
     /// What it was called before, so that settings can move along.
@@ -24,7 +24,8 @@ fn brand() -> Brand {
     // It becomes a folder, a registry key and a file.
     let fine = |c: char| c.is_alphanumeric() || " -_".contains(c);
     assert!(!name.is_empty() && name.chars().count() <= 40 && name.chars().all(fine), "brand.toml: `name` may have letters, digits, spaces, - and _");
-    assert!(["", "auto", "en", "pl", "pt"].contains(&language.as_str()), "brand.toml: `language` is pt, en, pl or auto");
+    let known = |l: &str| std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/lang")).join(l.to_string() + ".txt").is_file();
+    assert!(["", "auto", "en"].contains(&language.as_str()) || known(&language), "brand.toml: `language` is auto, en or one of crates/core/src/lang");
     let part = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     assert!(repo.is_empty() || repo.split('/').count() == 2 && repo.split('/').all(part), "brand.toml: `repo` is written as owner/name");
     // GitHub changes other letters in the names of files.

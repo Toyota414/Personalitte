@@ -42,7 +42,10 @@ fn older(old: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 }
 /// Once nobody needs them any more.
 pub fn clean() {
-    let (new, old) = (new(&exe()), old(&exe()));
+    clean_beside(&exe());
+}
+pub fn clean_beside(exe: &Path) {
+    let (new, old) = (new(exe), old(exe));
     for f in older(&old).chain([new, old.clone()]) {
         let _ = std::fs::remove_file(f);
     }
@@ -109,7 +112,7 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
         f.sync_all()
     };
     // A folder that belongs to administrators, for example.
-    write().map_err(|e| format!("{} {e}", tr("{app} cannot change its own file:")))?;
+    write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     // Its name may be a new one; its version is what was promised.
     if !says(&new).is_some_and(|s| s.ends_with(&format!(" {}", r.version))) {
         let _ = std::fs::remove_file(&new);
@@ -118,7 +121,7 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
     make_room(&old, Duration::from_secs(30));
     // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
-    swapped.map_err(|e| format!("{} {e}", tr("{app} cannot change its own file:")))?;
+    swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &r.version.to_string()]).args(trial.then_some("--try"));
     c.creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| {

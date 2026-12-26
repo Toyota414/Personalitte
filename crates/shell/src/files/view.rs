@@ -799,7 +799,7 @@ impl<'a> Scene<'a> {
         let n = t.marks.count();
         let size: u64 = t.marks.iter().filter_map(|i| t.rows().get(i)).map(|e| e.size).sum();
         let folders = t.marks.iter().any(|i| t.rows().get(i).is_some_and(|e| e.folder));
-        let text = plural(n as u64, "selected", "selected", ["zaznaczony", "zaznaczone", "zaznaczonych"], ["selecionado", "selecionados"]);
+        let text = plural(n as u64, "selected", "selected");
         (text, if size == 0 && folders { String::new() } else { bytes(size) })
     }
     fn deeds(&self) -> Vec<(char, &'static str, Do, bool)> {

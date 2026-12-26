@@ -59,7 +59,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     // The bar and the file manager read their settings themselves; this is for everything else that has something to say.
     let chosen = smooth_core::config::Config::load(&util::data_dir().join("config.toml")).general.language;
-    smooth_core::i18n::speak(chosen.tongue(util::system_look().tongue));
+    smooth_core::i18n::set_language(smooth_core::i18n::resolve(&chosen, util::system_look().language));
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -75,7 +75,6 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
-        taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
         "--quit" => {

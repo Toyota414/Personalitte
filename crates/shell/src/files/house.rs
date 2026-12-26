@@ -287,7 +287,7 @@ impl House {
     /// The same language, colours and movements as the bar, and what the windows are made of.
     fn look(&mut self) {
         let (cfg, sys) = (&self.hall.st.cfg, self.hall.st.look);
-        smooth_core::i18n::speak(cfg.general.language.tongue(sys.tongue));
+        smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         self.gfx.shared.set_family(&cfg.look.font);
         let dark = match cfg.look.theme {
             Theme::Black | Theme::Dark => true,
