@@ -12,8 +12,8 @@ A primeira versão, feita a partir do Smooth 0.5.
 - As pastas fixadas no Windows aparecem na lateral, na página inicial e no botão direito do ícone de pastas da barra.
 - Enquanto o programa está aberto, as pastas abrem nele, também com Win+E e com "Abrir local do arquivo". Dá para desligar em
   Configurações → Explorador de Arquivos.
-- Cada pasta guarda a sua própria ordem (nome, data, tipo ou tamanho). Em *Exibição e ordem* dá para usar a mesma em todas.
-- 7-Zip e WinRAR direto no botão direito, para compactar e extrair, e *Abrir com* com a lista dos programas que servem.
+- Cada pasta guarda a sua própria ordem (nome, data, tipo ou tamanho). Em "Exibição e ordem" dá para usar a mesma em todas.
+- 7-Zip e WinRAR direto no botão direito, para compactar e extrair, e "Abrir com" com a lista dos programas que servem.
 - O pincel no alto da janela muda o visual: ilhas ou painel, preto ou vidro, cantos, tamanho, espaço e cor das pastas.
 - Os limites do Claude chegam também do app e do VS Code, e não só do terminal. É só clicar uma vez em Conectar, em Configurações → Limites de IA.
   A leitura do histórico que o app do Claude guarda veio do Smooth 0.6.
