@@ -431,6 +431,10 @@ pub enum Change {
     Moved,
     /// A taskbar window of Explorer was shown.
     Taskbar,
+    /// A new folder window of Explorer came up and is hidden now; only with `explorer::TAKE`.
+    Folder(isize),
+    /// Start or the search of Windows came up.
+    Start,
 }
 
 /// Report `Change::Moved` as well.
@@ -445,6 +449,36 @@ thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
+/// Is this Start or the search of Windows? The search has had other names in Windows 10.
+pub fn is_start(h: isize) -> bool {
+    const THEIRS: [&str; 4] = ["startmenuexperiencehost", "searchhost", "searchapp", "searchui"];
+    let h = hwnd(h);
+    class(h) == "Windows.UI.Core.CoreWindow" && process_path(pid(h)).is_some_and(|p| THEIRS.contains(&file_stem(&p).to_lowercase().as_str()))
+}
+
+/// Close Start or the search of Windows if that is in front, and wait until it has gone: as long as it is open, Windows
+/// lets nobody else have the keyboard. False if there was nothing to close or it stays.
+pub fn close_start() -> bool {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Relaxed) {
+        return false;
+    }
+    let mut gone = false;
+    for n in 0..60 {
+        if !is_start(foreground()) {
+            gone = n > 0;
+            break;
+        }
+        // The first time only what was typed may go.
+        if n % 20 == 0 {
+            crate::keys::escape();
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    BUSY.store(false, Relaxed);
+    gone
+}
+
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
 pub fn watch(post: Post<Change>) {
     unsafe extern "system" fn hook(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
@@ -454,6 +488,9 @@ pub fn watch(post: Post<Change>) {
         let what = match ev {
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
+                if is_start(h.0 as isize) {
+                    tell(Change::Start);
+                }
                 Change::Foreground
             }
             // It may be on another screen now, which changes the list.
@@ -467,7 +504,11 @@ pub fn watch(post: Post<Change>) {
                 Change::Moved
             }
             EVENT_OBJECT_SHOW => {
-                if !matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+                let class = class(h);
+                if crate::explorer::is_folder_window(&class) && crate::explorer::came(h) {
+                    return tell(Change::Folder(h.0 as isize));
+                }
+                if !matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                     return;
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
@@ -480,6 +521,9 @@ pub fn watch(post: Post<Change>) {
             }
             _ => Change::List,
         };
+        tell(what);
+    }
+    fn tell(what: Change) {
         POST.with_borrow(|p| {
             if let Some(p) = p {
                 p(what)

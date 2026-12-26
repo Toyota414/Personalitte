@@ -8,10 +8,11 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Island, StartAt};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
+use smooth_core::tasks::EXPLORER;
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -541,7 +542,9 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Round => self.set(|c| c.look.round = 0.4 + 0.6 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            Slide::Files(_) => {}
         }
     }
     fn slide_end(&mut self, s: &Slide) {
@@ -583,8 +586,16 @@ impl App {
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
+        if i == Island::Start {
+            // From one corner to the other.
+            let at = if x < self.screens[n].ctx.w / 2.0 { StartAt::LeftCorner } else { StartAt::RightCorner };
+            if at != self.st.cfg.bar.start {
+                self.set(|c| c.bar.start = at);
+            }
+            return;
+        }
         // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.0 != Island::Start && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
@@ -976,6 +987,7 @@ impl App {
             }
             Key::Search => toggle(self, What::Start),
             Key::Clips => toggle(self, What::Clips),
+            Key::Files => self.act(Act::NewWindow(EXPLORER.into()), self.keyboard()),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);

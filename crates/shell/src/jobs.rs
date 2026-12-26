@@ -47,6 +47,8 @@ pub enum Msg {
     AppsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
+    /// The folders pinned in Windows.
+    Folders(Vec<(char, String, String)>),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -68,6 +70,8 @@ pub enum Msg {
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
+    /// For the file manager.
+    News(crate::files::News),
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -210,6 +214,16 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
     tx
 }
 
+pub fn folders(link: &Link) {
+    let link = link.clone();
+    thread("folders", move || link.send(Msg::Folders(pinned())));
+}
+fn pinned() -> Vec<(char, String, String)> {
+    let known = os::folder::known();
+    let sign = |p: &str| known.iter().find(|k| smooth_core::files::same(&k.path, p)).map_or(crate::ui::g::FOLDER, |k| crate::files::view::sign(k.spot));
+    os::folder::pins().into_iter().map(|p| (sign(&p.path), p.name, p.path)).collect()
+}
+
 static APPS: AtomicU64 = AtomicU64::new(0);
 pub fn apps(link: &Link) {
     let link = link.clone();
@@ -217,6 +231,7 @@ pub fn apps(link: &Link) {
     thread("apps", move || {
         // Quick to read, so the bar does not wait for the list of apps to have its pins.
         link.send(Msg::Pins(os::apps::taskbar_pins()));
+        link.send(Msg::Folders(pinned()));
         let mut v = os::apps::installed();
         for g in os::apps::steam() {
             // Steam puts shortcuts of its own into the Start menu.
@@ -306,7 +321,7 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
+    let lang = smooth_core::i18n::tongue().code();
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
@@ -350,10 +365,6 @@ pub fn github(link: &Link, user: &str) {
     });
 }
 
-/// Where the status line command leaves what Claude Code told it.
-pub fn claude_file() -> PathBuf {
-    data_dir().join("claude.json")
-}
 fn age(p: &std::path::Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }
@@ -384,8 +395,7 @@ pub fn agents(link: &Link) {
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let mut all: Vec<Plan> = crate::claude::plans(os::util::now()).collect();
         if cfg.codex {
             all.extend(codex());
         }

@@ -36,15 +36,20 @@ fn new(exe: &Path) -> PathBuf {
 fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
+/// Where the one before goes when a window of the file manager still runs from it.
+fn older(old: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    (1..10).map(|n| old.with_extension("").with_extension(format!("old{n}.exe")))
+}
 /// Once nobody needs them any more.
 pub fn clean() {
-    for f in [new(&exe()), old(&exe())] {
+    let (new, old) = (new(&exe()), old(&exe()));
+    for f in older(&old).chain([new, old.clone()]) {
         let _ = std::fs::remove_file(f);
     }
 }
 
 /// GitHub shows a private repository only to those who have signed in, and `gh` has, if it is there.
-/// Smooth itself never sees a password or a token.
+/// This program itself never sees a password or a token.
 fn gh(args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new("gh").arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
     out.status.success().then_some(out.stdout)
@@ -104,15 +109,16 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
         f.sync_all()
     };
     // A folder that belongs to administrators, for example.
-    write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
-    if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
+    write().map_err(|e| format!("{} {e}", tr("{app} cannot change its own file:")))?;
+    // Its name may be a new one; its version is what was promised.
+    if !says(&new).is_some_and(|s| s.ends_with(&format!(" {}", r.version))) {
         let _ = std::fs::remove_file(&new);
         return Err(tr("The new version does not start on this computer").into());
     }
     make_room(&old, Duration::from_secs(30));
     // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
-    swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    swapped.map_err(|e| format!("{} {e}", tr("{app} cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &r.version.to_string()]).args(trial.then_some("--try"));
     c.creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| {
@@ -124,7 +130,12 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
 /// Right after an update the program before it still watches over this one, and Windows keeps the file of whatever is running.
 fn make_room(old: &Path, time: Duration) {
     let since = Instant::now();
-    while std::fs::remove_file(old).is_err() && old.exists() && since.elapsed() < time {
+    while std::fs::remove_file(old).is_err() && old.exists() {
+        if since.elapsed() > time {
+            // By now it can only be a window that has been open since then. It may stay, under another name.
+            let _ = older(old).find(|f| !f.exists() && std::fs::rename(old, f).is_ok());
+            return;
+        }
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -196,6 +207,7 @@ mod tests {
         let exe = Path::new(r"C:\Some.folder\smooth.exe");
         assert_eq!(new(exe), Path::new(r"C:\Some.folder\smooth.new.exe"));
         assert_eq!(old(exe).with_extension("").with_extension("exe"), exe);
+        assert_eq!(older(&old(exe)).next().unwrap(), Path::new(r"C:\Some.folder\smooth.old1.exe"));
     }
     /// Two updates in a row: the second one waits for the watch of the first to end.
     #[test]

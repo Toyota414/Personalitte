@@ -1,6 +1,7 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::i18n::Tongue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +15,8 @@ macro_rules! choice {
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
     };
 }
+
+pub(crate) use choice;
 
 choice!(Edge { Bottom, Top });
 choice!(
@@ -34,8 +37,9 @@ choice!(
     Count { Left, Used }
 );
 choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
-    Detail { Rings, Numbers, Names }
+    /// How much of the AI limits the bar shows: the mark of each service with a ring and a number, only rings, one
+    /// inside the other, or rings with numbers, and with names.
+    Detail { Marks, Rings, Numbers, Names }
 );
 choice!(
     /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
@@ -50,12 +54,19 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
-choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// `Black`: no colour from the wallpaper and no rim, just black.
+    Theme { Black, Dark, Light, Auto }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
+choice!(Lang { Auto, En, Pl, Pt });
+choice!(
+    /// Where the Windows button is: on one side of the apps, or alone in a corner of the screen.
+    StartAt { Left, Right, LeftCorner, RightCorner }
+);
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -67,6 +78,33 @@ impl Size {
             Size::Large => 1.14,
             Size::Larger => 1.3,
         }
+    }
+}
+
+impl Lang {
+    /// What the program speaks until somebody chooses, from `brand.toml`.
+    pub fn first() -> Lang {
+        match env!("BRAND_LANGUAGE") {
+            "en" => Lang::En,
+            "pl" => Lang::Pl,
+            "pt" => Lang::Pt,
+            _ => Lang::Auto,
+        }
+    }
+    /// `system`: what Windows speaks.
+    pub fn tongue(self, system: Tongue) -> Tongue {
+        match self {
+            Lang::Auto => system,
+            Lang::En => Tongue::En,
+            Lang::Pl => Tongue::Pl,
+            Lang::Pt => Tongue::Pt,
+        }
+    }
+}
+
+impl StartAt {
+    pub fn corner(self) -> bool {
+        matches!(self, StartAt::LeftCorner | StartAt::RightCorner)
     }
 }
 
@@ -105,14 +143,35 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    /// Date and time by themselves instead of among the other signs.
+    Clock,
+    /// Who has written, while there is something to read.
+    Notes,
+    /// The Windows button in a corner of the screen. `StartAt` decides about it, so it is never in the order.
+    Start,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Clock,
+        Island::Notes,
+        Island::Ai,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Tray,
+        Island::Start,
+    ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Status | Island::Start)
     }
 }
 
@@ -129,6 +188,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub files: Files,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,6 +224,8 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// How round everything is, 0.4 (nearly square) – 1.
+    pub round: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -171,6 +233,7 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    pub start: StartAt,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -286,10 +349,23 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+/// The part the bar has in the file manager. What its windows look like is in a file of their own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// Folders open in our windows instead of those of Explorer, whoever opens them.
+    pub instead: bool,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self { instead: true }
+    }
+}
 impl Default for General {
     fn default() -> Self {
         Self {
-            language: Lang::Auto,
+            language: Lang::first(),
             name: String::new(),
             size: Size::Normal,
             replace_taskbar: true,
@@ -307,15 +383,16 @@ impl Default for General {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
-            glass: Glass::Live,
+            theme: Theme::Black,
+            glass: Glass::Solid,
             tint: 0.62,
-            accent: String::new(),
+            accent: "windows".into(),
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            round: 1.0,
         }
     }
 }
@@ -324,7 +401,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Apps, Pill, Notes, Status, Ai, Clock],
+            start: StartAt::Left,
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -376,7 +454,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Used, detail: Detail::Marks, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -388,26 +466,27 @@ impl Ai {
         }
     }
 }
+/// One part of a file. The keys that do not parse are dropped, the rest is kept.
+pub(crate) fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
+    let Some(v) = t.get(k) else { return T::default() };
+    if let Ok(x) = v.clone().try_into() {
+        return x;
+    }
+    let mut good = toml::Table::new();
+    for (key, val) in v.as_table().into_iter().flatten() {
+        let mut one = toml::Table::new();
+        one.insert(key.clone(), val.clone());
+        if toml::Value::Table(one).try_into::<T>().is_ok() {
+            good.insert(key.clone(), val.clone());
+        }
+    }
+    toml::Value::Table(good).try_into().unwrap_or_default()
+}
+
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
-        fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
-            let Some(v) = t.get(k) else { return T::default() };
-            if let Ok(x) = v.clone().try_into() {
-                return x;
-            }
-            // Drop the keys that do not parse, keep the rest.
-            let mut good = toml::Table::new();
-            for (key, val) in v.as_table().into_iter().flatten() {
-                let mut one = toml::Table::new();
-                one.insert(key.clone(), val.clone());
-                if toml::Value::Table(one).try_into::<T>().is_ok() {
-                    good.insert(key.clone(), val.clone());
-                }
-            }
-            toml::Value::Table(good).try_into().unwrap_or_default()
-        }
         let mut c = Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
@@ -419,22 +498,24 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            files: section(&t, "files"),
         };
         c.repair();
         c
     }
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.order.retain(|i| *i != Island::Start && seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.round = if self.look.round.is_finite() { self.look.round.clamp(0.4, 1.0) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
-            self.look.accent.clear();
+            self.look.accent = Look::default().accent;
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
@@ -504,9 +585,23 @@ mod tests {
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]
-    fn limits_count_down_unless_told_otherwise() {
+    fn limits_count_up_like_the_services_do() {
         let ai = |s: &str| Config::parse(s).ai;
-        assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+        assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"left\"\n").shown(0.25)), (0.25, 0.75));
+    }
+    #[test]
+    fn the_windows_button_has_four_places() {
+        let start = |s: &str| Config::parse(&format!("[bar]\n{s}")).bar.start;
+        assert_eq!((start(""), start("start = \"right\""), start("start = \"left-corner\""), start("start = \"middle\"")), (StartAt::Left, StartAt::Right, StartAt::LeftCorner, StartAt::Left));
+        assert!(StartAt::RightCorner.corner() && !StartAt::Right.corner());
+        // Where it is has nothing to do with the order of the islands.
+        assert!(!Config::parse("[bar]\norder = [\"start\", \"apps\", \"pill\", \"status\"]").bar.order.contains(&Island::Start));
+    }
+    #[test]
+    fn speaks_what_was_chosen() {
+        assert_eq!(Config::default().general.language, Lang::first());
+        assert_eq!((Lang::Auto.tongue(Tongue::Pl), Lang::En.tongue(Tongue::Pl), Lang::Pt.tongue(Tongue::En)), (Tongue::Pl, Tongue::En, Tongue::Pt));
+        assert_eq!(Config::parse("[general]\nlanguage = \"en\"").general.language, Lang::En);
     }
     #[test]
     fn a_broken_file_is_kept() {
@@ -520,7 +615,8 @@ mod tests {
     #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "windows", 2));
+        assert_eq!((Config::parse("[look]\nround = -3.0").look.round, Config::parse("[look]\nround = nan").look.round), (0.4, 1.0));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

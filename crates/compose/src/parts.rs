@@ -118,6 +118,63 @@ impl Frame {
     }
 }
 
+/// A rounded patch of colour. A `Frame` needs a drawing as large as the area it moves in; this does not, so it can
+/// follow the pointer through a list of any length.
+pub struct Patch {
+    pub visual: SpriteVisual,
+    _paint: Layer,
+    at: Cell<Option<Rect>>,
+}
+impl Patch {
+    /// `line`: thickness of the edge, 0 for none.
+    pub fn new(gfx: &Rc<Gfx>, radius: f32, fill: Color, line: f32, edge: Color) -> Result<Patch> {
+        let q = radius.max(line).ceil();
+        let n = q * 2.0 + 2.0;
+        let paint = gfx.layer()?;
+        paint.paint(n, n, 1.0, |p| {
+            p.fill(p.area(), radius, fill);
+            if line > 0.0 {
+                p.stroke(p.area(), radius, line, edge);
+            }
+        })?;
+        paint.stretch()?;
+        let nine = gfx.compositor.CreateNineGridBrush()?;
+        nine.SetInsets(q)?;
+        nine.SetSource(paint.brush())?;
+        let visual = gfx.compositor.CreateSpriteVisual()?;
+        visual.SetBrush(&nine)?;
+        visual.SetOpacity(0.0)?;
+        Ok(Patch { visual, _paint: paint, at: Cell::new(None) })
+    }
+    pub fn at(&self) -> Option<Rect> {
+        self.at.get()
+    }
+    /// Glides when it is already showing, otherwise appears in place.
+    pub fn go(&self, r: Rect, on: Option<Spring>, time: Duration) -> Result<()> {
+        let was = self.at.replace(Some(r));
+        if was == Some(r) {
+            return Ok(());
+        }
+        let on = on.filter(|_| was.is_some());
+        if on.is_none() {
+            self.visual.SetSize(v2(r.w, r.h))?;
+        }
+        glide(&self.visual, r.x, r.y, on)?;
+        go(&self.visual, h!("Size.X"), None, r.w, on, Duration::ZERO)?;
+        go(&self.visual, h!("Size.Y"), None, r.h, on, Duration::ZERO)?;
+        if was.is_none() {
+            fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
+        }
+        Ok(())
+    }
+    pub fn hide(&self, time: Duration) -> Result<()> {
+        if self.at.take().is_some() {
+            fade(&self.visual, None, 0.0, time, Duration::ZERO)?;
+        }
+        Ok(())
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,

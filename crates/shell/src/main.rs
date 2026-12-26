@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
+mod claude;
 mod clips;
 mod drop;
+mod files;
 mod guard;
 mod icons;
 mod input;
@@ -27,10 +29,11 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
 
-const HELP: &str = "smooth [option]
+const HELP: &str = "[option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
+  --files PATH  a window with that folder, or with the first page
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
@@ -54,7 +57,9 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_polish(util::system_look().polish);
+    // The bar and the file manager read their settings themselves; this is for everything else that has something to say.
+    let chosen = smooth_core::config::Config::load(&util::data_dir().join("config.toml")).general.language;
+    smooth_core::i18n::speak(chosen.tongue(util::system_look().tongue));
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -62,6 +67,11 @@ fn main() {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
+        }
+        "--files" => {
+            install::moved();
+            note_crashes("crash-files.txt");
+            end(files::house::run(files::door::Visit::from_args(&args[1..])));
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
@@ -76,7 +86,6 @@ fn main() {
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
-        "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
@@ -86,9 +95,19 @@ fn main() {
     }
 }
 
+/// Write down what went wrong before the program ends over it.
+fn note_crashes(file: &'static str) {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        let _ = std::fs::write(util::data_dir().join(file), text);
+        before(p);
+    }));
+}
 fn run(trial: bool) {
+    install::moved();
     let since = Instant::now();
-    while !guard::alone() {
+    while !guard::alone(guard::BAR) {
         // The other copy may be about to end. Then this one takes its place.
         match win::call(win::Call::Show) {
             Some(pid) if !guard::ended(pid, Duration::from_millis(1500)) => return,
@@ -104,12 +123,7 @@ fn run(trial: bool) {
         taskbar::give_back(PATIENCE);
         guard::start();
     }
-    let before = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |p| {
-        let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
-        let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
-        before(p);
-    }));
+    note_crashes("crash.txt");
     match std::panic::catch_unwind(|| app::start(how)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {

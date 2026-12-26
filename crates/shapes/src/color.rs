@@ -146,6 +146,11 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Black without a trace of colour, and hardly a rim: islands that are cut out of the screen.
+    pub fn black(accent: Color) -> Self {
+        let ink = rgb(0x0a0a0b);
+        Self { tint: (ink, ink), solid: ink, rim: Color::WHITE.alpha(0.05), card: Color::WHITE.alpha(0.075), ..Self::new(true, accent, 0.95) }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -232,6 +237,12 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn black_is_black() {
+        let p = Palette::black(vivid(rgb(0x3060c0)));
+        assert_eq!((p.solid, p.tint.0, p.tint.1), (rgb(0x0a0a0b), rgb(0x0a0a0b), rgb(0x0a0a0b)));
+        assert!(p.dark && p.text.contrast(p.solid) > 15.0);
     }
     #[test]
     fn text_is_readable_on_every_accent() {

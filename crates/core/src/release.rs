@@ -3,10 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
-/// The file of a release that is the program.
-const FILE: &str = "smooth.exe";
+/// Where releases come from, `owner/name`. Empty until `brand.toml` names a place: then nobody is asked.
+pub const REPO: &str = env!("BRAND_REPO");
 /// Nothing this program has a reason to be bigger than.
 pub const LARGEST: u64 = 64 << 20;
 
@@ -52,12 +50,17 @@ pub struct Release {
 
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
+    read_from(json, REPO)
+}
+pub fn read_from(json: &str, repo: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
         return None;
     }
-    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
+    // The program is the one .exe of a release, whatever it is called: a new name must not cut off those with the old one.
+    let mut programs = v.get("assets")?.as_array()?.iter().filter(|a| text(a, "name").to_lowercase().ends_with(".exe"));
+    let file = programs.next().filter(|_| programs.next().is_none())?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
         version: Version::parse(&text(&v, "tag_name"))?,
@@ -68,9 +71,13 @@ pub fn read(json: &str) -> Option<Release> {
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    // The owner is what counts: a place that got another name still answers under the old one, and speaks of the new.
+    let owner = repo.split('/').next().filter(|o| !o.is_empty())?;
+    let mut at = r.page.strip_prefix("https://github.com/")?.split('/');
+    let repo = format!("{}/{}", at.next().filter(|o| o.eq_ignore_ascii_case(owner))?, at.next().filter(|n| !n.is_empty())?);
+    let ours = r.url.starts_with(&format!("https://github.com/{repo}/releases/download/"))
+        && r.api.starts_with(&format!("https://api.github.com/repos/{repo}/releases/assets/"))
+        && r.page.starts_with(&format!("https://github.com/{repo}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
 }
@@ -164,7 +171,7 @@ mod tests {
             }],
         });
         change(&mut v);
-        read(&v.to_string())
+        read_from(&v.to_string(), "fursonek/smooth")
     }
 
     #[test]
@@ -177,18 +184,44 @@ mod tests {
         }
         assert_eq!(Version::own().to_string(), env!("CARGO_PKG_VERSION"));
     }
+    /// The place was renamed, or it is somebody else's.
+    #[test]
+    fn another_place() {
+        let moved = |owner: &str, page: &str| {
+            answer(|v| {
+                let swap = |s: &Value, to: &str| Value::from(s.as_str().unwrap().replace("fursonek/smooth", to));
+                let to = format!("{owner}/bar");
+                v["html_url"] = swap(&v["html_url"], if page.is_empty() { &to } else { page });
+                for k in ["url", "browser_download_url"] {
+                    v["assets"][0][k] = swap(&v["assets"][0][k], &to);
+                }
+            })
+        };
+        assert!(moved("fursonek", "").is_some() && moved("Fursonek", "").is_some());
+        assert!(moved("someone", "").is_none() && moved("someone", "fursonek/bar").is_none() && moved("fursonek", "fursonek/other").is_none());
+    }
     #[test]
     fn a_release() {
         let r = answer(|_| {}).unwrap();
         assert_eq!((r.version, r.size), (Version(0, 3, 0), 3_000_000));
         assert!(r.sum.starts_with("ba7816bf"));
+        assert!(answer(|v| v["assets"][0]["name"] = "another-name.exe".into()).is_some());
         assert_eq!(r.notes, [Note::Head("New".into()), Note::Item("Updates from the program itself, with notes".into()), Note::Item("Second".into()), Note::Text("Thanks!".into())]);
     }
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth.zip".into()), None);
+        // Two programs: nobody can tell which one is meant.
+        assert_eq!(
+            answer(|v| {
+                let a = v["assets"][0].clone();
+                v["assets"].as_array_mut().unwrap().push(a)
+            }),
+            None
+        );
+        assert_eq!(read_from("{}", ""), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);

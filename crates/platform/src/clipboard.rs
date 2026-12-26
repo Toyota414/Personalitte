@@ -134,8 +134,11 @@ fn read_open() -> Option<Clip> {
 
 /// Paths carried by a drag or a file copy.
 pub fn dropped(d: HDROP) -> Vec<String> {
+    paths(d, 500)
+}
+pub fn paths(d: HDROP, most: u32) -> Vec<String> {
     unsafe {
-        (0..DragQueryFileW(d, u32::MAX, None).min(500))
+        (0..DragQueryFileW(d, u32::MAX, None).min(most))
             .map(|i| {
                 let mut b = vec![0u16; DragQueryFileW(d, i, None) as usize + 1];
                 DragQueryFileW(d, i, Some(&mut b));
@@ -206,10 +209,47 @@ fn put(format: u32, data: &[u8]) -> bool {
         SetClipboardData(format, Some(HANDLE(g.0))).is_ok()
     }
 }
-pub fn write(owner: isize, c: &Clip) -> bool {
+/// Says whether files are to be copied or moved.
+const EFFECT: PCWSTR = w!("Preferred DropEffect");
+/// Put files in to be copied, or to be moved to wherever they are pasted.
+pub fn write_files(owner: isize, f: &[String], cut: bool) -> bool {
+    let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+    let Some(_open) = Open::new(owner) else { return false };
     unsafe {
-        let Some(_open) = Open::new(owner) else { return false };
         let _ = EmptyClipboard();
+        fill(&Clip::Files(f.to_vec())) && put(RegisterClipboardFormatW(EFFECT), &effect.0.to_le_bytes())
+    }
+}
+/// The files in the clipboard, and whether they are to be moved.
+pub fn read_files(owner: isize) -> Option<(Vec<String>, bool)> {
+    unsafe {
+        let _open = Open::new(owner)?;
+        let f = paths(HDROP(GetClipboardData(CF_HDROP.0 as u32).ok()?.0), u32::MAX);
+        let how = bytes(RegisterClipboardFormatW(EFFECT)).and_then(|b| Some(u32::from_le_bytes(*b.first_chunk()?)));
+        (!f.is_empty()).then(|| (f, how.is_some_and(|h| h & DROPEFFECT_MOVE.0 != 0 && h & DROPEFFECT_COPY.0 == 0)))
+    }
+}
+/// Whether there are files in it, as paths or only as what is in them.
+pub fn has_files() -> (bool, bool) {
+    unsafe { (IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok(), IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("FileGroupDescriptorW"))).is_ok()) }
+}
+/// What was cut has been put elsewhere and cannot be pasted a second time.
+pub fn clear(owner: isize) {
+    if let Some(_open) = Open::new(owner) {
+        unsafe {
+            let _ = EmptyClipboard();
+        }
+    }
+}
+pub fn write(owner: isize, c: &Clip) -> bool {
+    let Some(_open) = Open::new(owner) else { return false };
+    unsafe {
+        let _ = EmptyClipboard();
+    }
+    fill(c)
+}
+fn fill(c: &Clip) -> bool {
+    unsafe {
         match c {
             Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
             Clip::Files(f) => {

@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use crate::claude::Claude;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -30,7 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if silent(st) { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -176,13 +177,8 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 
 /// Small loads with a digit after the point, or everything would be 0%.
 fn share(v: f32) -> String {
-    let p = v * 100.0;
-    let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
-        s.replace('.', ",")
-    } else {
-        s
-    }
+    let p = v as f64 * 100.0;
+    smooth_core::i18n::decimal(p, (p < 9.95) as usize) + "%"
 }
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
@@ -279,7 +275,47 @@ fn plan_height(p: &Plan, now: i64) -> f32 {
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
 }
 fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+    plans(st).map(|p| plan_height(p, utc(st))).sum::<f32>() + if offers_claude(st) { OFFER } else { 0.0 } + if waits_claude(st) { WAIT } else { 0.0 }
+}
+const OFFER: f32 = 72.0;
+const WAIT: f32 = 136.0;
+/// Claude is on this computer, but nobody has told it to share its limits yet.
+fn offers_claude(st: &State) -> bool {
+    st.claude == Claude::Found && !st.accounts.iter().any(|p| p.id == "claude")
+}
+/// It has been told, and has not said anything yet.
+fn waits_claude(st: &State) -> bool {
+    st.claude == Claude::Waiting
+}
+/// Nothing to show and nobody to ask.
+fn silent(st: &State) -> bool {
+    plans(st).next().is_none() && !offers_claude(st) && !waits_claude(st)
+}
+/// What to do so that the first numbers come.
+fn wait(ui: &mut Ui, r: Rect) {
+    let c = ui.c;
+    ui.card(r);
+    let mut q = r.inset(15.0, 13.0);
+    let mut h = q.cut_top(38.0);
+    ui.maker("Claude", h.cut_left(22.0).center(22.0, 22.0));
+    h.cut_left(11.0);
+    ui.text("Claude", rect(h.x, h.y - 1.0, h.w, 20.0), 14.0, 600, c.text);
+    ui.text(tr("Waiting for its first numbers"), rect(h.x, h.y + 19.0, h.w, 18.0), 12.0, 400, c.dim);
+    q.cut_top(9.0);
+    ui.para(tr("Conversations that were already open do not pass them on yet. Type /reload-plugins there, or close the Claude app and open it again. They come with the next answer."), q, 12.0, c.dim);
+}
+fn offer(ui: &mut Ui, r: Rect) {
+    let c = ui.c;
+    ui.card(r);
+    let mut q = r.inset(15.0, 0.0);
+    ui.maker("Claude", q.cut_left(22.0).center(22.0, 22.0));
+    q.cut_left(11.0);
+    let label = tr("Connect");
+    let w = ui.p.measure(label, 13.0, 600) + 30.0;
+    ui.button(q.cut_right(w).center(w, 32.0), None, label, Kind::Primary, Act::Claude(true));
+    q.cut_right(10.0);
+    ui.text("Claude", rect(q.x, q.cy() - 20.0, q.w, 20.0), 14.0, 600, c.text);
+    ui.text(tr("Show its limits here too"), rect(q.x, q.cy(), q.w, 18.0), 12.0, 400, c.dim);
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
@@ -291,7 +327,7 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
-    if plans(st).next().is_none() {
+    if silent(st) {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
@@ -305,13 +341,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let mut q = r.inset(15.0, 13.0);
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
-    // The program of that service lends its icon, if it is here.
-    let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
-    let icon = h.cut_left(22.0);
-    match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
-    }
+    ui.maker(&p.maker, h.cut_left(22.0));
     h.cut_left(9.0);
     if now - p.seen > 1800 {
         let old = format!("{} {}", tr("Last seen"), span(now - p.seen));
@@ -340,9 +370,10 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
         ui.text(&window_name(&w), t, 13.0, 400, c.dim);
         let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
-        ui.p.fill(bar, 3.5, load_track(&c, v));
+        let col = if v > 0.8 { load_color(&c, v) } else { maker_color(&c, &p.maker) };
+        ui.p.fill(bar, 3.5, col.alpha(0.24));
         if shown > 0.0 {
-            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, load_color(&c, v));
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, col);
         }
         // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
@@ -355,7 +386,13 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     if p.spare > 0 {
         ui.text(
-            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"]),
+            &plural(
+                p.spare as u64,
+                "reset left to use",
+                "resets left to use",
+                ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"],
+                ["renovação para usar", "renovações para usar"],
+            ),
             q.cut_top(LINE),
             12.0,
             400,
@@ -532,6 +569,12 @@ pub fn body(ui: &mut Ui, w: &What) {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
         }
+        if offers_claude(st) {
+            offer(ui, a.cut_top(OFFER - 10.0));
+        }
+        if waits_claude(st) {
+            wait(ui, a.cut_top(WAIT - 10.0));
+        }
         return;
     }
     if *w != What::Widget(Island::Wallpaper) {
@@ -555,7 +598,7 @@ mod tests {
     use super::*;
 
     fn example() -> State {
-        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {

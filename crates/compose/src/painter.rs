@@ -250,6 +250,12 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
         }
     }
+    /// A line with round ends.
+    pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, col: Color) {
+        if let Some(b) = self.brush(col) {
+            unsafe { self.dc.DrawLine(v2(from.0, from.1), v2(to.0, to.1), &b, width, &self.gfx.shared.round) }
+        }
+    }
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {
         unsafe {
             let g = self.gfx.factory.CreatePathGeometry().ok()?;
@@ -257,6 +263,45 @@ impl<'a> Painter<'a> {
             build(&s);
             s.Close().ok()?;
             Some(g)
+        }
+    }
+    /// A folder that fills the width of `a`, with a sign pressed into its front.
+    pub fn folder(&self, a: Rect, col: Color, sign: Option<char>) {
+        if !self.sees(a) {
+            return;
+        }
+        let w = a.w.min(a.h) * 0.94;
+        let h = w * 0.78;
+        let b = a.center(w, h);
+        let q = w * 0.095;
+        let (l, t, r, e) = (b.x, b.y, b.right(), b.bottom());
+        let (tab, step) = (w * 0.36, h * 0.13);
+        let corner = |s: &ID2D1GeometrySink, x: f32, y: f32| unsafe {
+            s.AddArc(&D2D1_ARC_SEGMENT { point: v2(x, y), size: D2D_SIZE_F { width: q, height: q }, rotationAngle: 0.0, sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: D2D1_ARC_SIZE_SMALL });
+        };
+        let back = self.path(|s| unsafe {
+            s.BeginFigure(v2(l, t + q), D2D1_FIGURE_BEGIN_FILLED);
+            corner(s, l + q, t);
+            s.AddLine(v2(l + tab, t));
+            // From the tab down to the edge in one soft bend.
+            s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(l + tab + step * 0.62, t), point2: v2(l + tab + step * 0.62, t + step), point3: v2(l + tab + step * 1.5, t + step) });
+            s.AddLine(v2(r - q, t + step));
+            corner(s, r, t + step + q);
+            s.AddLine(v2(r, e - q));
+            corner(s, r - q, e);
+            s.AddLine(v2(l + q, e));
+            corner(s, l, e - q);
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (back, self.brush(col.mix(Color::BLACK, 0.28))) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+        let front = rect(l, t + h * 0.265, w, h * 0.735);
+        self.fill_gradient(front, q, &[(0.0, col.mix(Color::WHITE, 0.22)), (1.0, col)], false);
+        // Light falls on the upper edge.
+        self.fill(rect(l + q * 0.7, front.y, w - q * 1.4, (w * 0.013).max(0.7)), 1.0, Color::WHITE.alpha(0.35));
+        if let Some(g) = sign {
+            self.icon(g, front, h * 0.38, col.mix(Color::BLACK, 0.52).alpha(0.8));
         }
     }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.

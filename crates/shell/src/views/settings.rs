@@ -1,12 +1,14 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::claude::Claude;
+use crate::files::door::{self, Visit};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
-use smooth_core::release::Version;
+use smooth_core::release::{Version, REPO};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -22,6 +24,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Files => (g::FOLDER, tr("File Explorer")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -126,7 +129,10 @@ impl List<'_, '_, '_> {
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
+        let whole = self.a.w - 2.0 * ROW_PAD;
+        // A row without a second line has room for longer words.
+        let most = if sub.is_empty() { (whole - self.ui.p.measure(title, 13.5, 400) - 20.0).max(whole * 0.62) } else { whole * 0.62 };
+        let w = (w * items.len() as f32).min(most);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
@@ -169,7 +175,7 @@ macro_rules! picks {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
-        Island::Status => tr("Clock and status"),
+        Island::Status => tr("Status"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
@@ -181,6 +187,9 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Clock => tr("Date and time"),
+        Island::Notes => tr("Notifications"),
+        Island::Start => tr("Start"),
     }
 }
 
@@ -190,7 +199,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Português" => Lang::Pt));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -202,7 +211,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Black") => Theme::Black, tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
@@ -211,6 +220,10 @@ fn rows(l: &mut List, p: Page) {
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+            }
+            if let Some(q) = l.row(tr("Corners"), tr("From nearly square to fully round"), 230.0) {
+                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                l.ui.slider(r, (cfg.look.round - 0.4) / 0.6, None, tr("Corners"), Slide::Round);
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
@@ -226,6 +239,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(
+                tr("Windows button"),
+                "",
+                picks!(cfg.bar.start, bar.start; tr("Left corner") => StartAt::LeftCorner, tr("Left") => StartAt::Left, tr("Right") => StartAt::Right, tr("Right corner") => StartAt::RightCorner),
+            );
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -271,6 +289,14 @@ fn rows(l: &mut List, p: Page) {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
+        }
+        Page::Files => {
+            l.section(tr("Folders"));
+            l.toggle(tr("Open every folder here"), tr("Also from other programs, with “Open file location” and Win+E"), cfg.files.instead, |c| c.files.instead ^= true);
+            l.button(tr("Look"), tr("Islands or a panel, glass, corners, size, colour of the folders"), tr("Customise"), Act::Visit(Visit::to(door::TUNE)));
+            l.button(tr("File Explorer"), "", tr("Open"), Act::Visit(Visit::default()));
+            l.note(tr("The folders on its side are the ones pinned in Windows, in the same order. Pinning a folder here pins it there too."));
+            l.note(tr("Windows Explorer stays as it is underneath: the desktop, the windows for opening and saving files, phones and the Control Panel still belong to it. When this program is closed, folders open there again."));
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
@@ -356,24 +382,38 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]));
+                    let sub = format!(
+                        "{} {}",
+                        tr("Found:"),
+                        plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], ["conta com limites", "contas com limites"])
+                    );
                     l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
                 }
                 None => {
                     l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
                 }
             }
-            if st.claude_ready {
-                l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
-            } else {
-                l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+            match st.claude {
+                Claude::Connected | Claude::Waiting => {
+                    let sub = match st.claude {
+                        Claude::Waiting => tr("Connected. In conversations that are already open, type /reload-plugins once"),
+                        _ => tr("Connected: updates with every answer, in the app, VS Code and the terminal"),
+                    };
+                    l.button("Claude", sub, tr("Disconnect"), Act::Claude(false))
+                }
+                Claude::Found => l.button("Claude", tr("A small extension passes on two percentages, never your account"), tr("Connect"), Act::Claude(true)),
+                Claude::Missing => {
+                    l.row("Claude", tr("Claude Code was not found on this computer"), 0.0);
+                }
             }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
+                    Some(n) => {
+                        plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], ["conta com limites", "contas com limites"])
+                    }
                     None => String::new(),
                 };
                 let gone = s.clone();
@@ -399,7 +439,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("How much to show"),
                 tr("A click always shows everything"),
-                picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
+                picks!(cfg.ai.detail, ai.detail; tr("Logo and number") => Detail::Marks, tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
@@ -451,15 +491,18 @@ fn rows(l: &mut List, p: Page) {
             let title = format!("{} {}", tr("Version"), Version::own());
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
             match (&u.stage, u.newer()) {
+                _ if REPO.is_empty() => drop(l.row(&title, tr("This copy was built without a place to look for new versions"), 0.0)),
                 (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+                (_, Some(r)) => l.button(&title, &tr("{app} {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
                 (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
                 (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
-            l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+            if !REPO.is_empty() {
+                l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            }
+            l.note(tr("Free software under the GPL 3.0 licence, made from Smooth (github.com/fursonek/smooth). Not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
@@ -473,7 +516,7 @@ fn accent(l: &mut List) {
     let cur = st.cfg.look.accent.clone();
     let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
     let c = l.ui.c;
-    let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", "windows", "#4cc2ff", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);

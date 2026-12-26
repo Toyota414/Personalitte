@@ -101,13 +101,19 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
         .collect()
 }
 
-/// The same account can be read in more than one way: keep the newest numbers, in the order of first sight.
+/// The same account can be read in more than one way: keep the newest numbers, in the order of first sight. When a limit
+/// starts over is as true as before if only an older reading says it.
 pub fn merge(all: Vec<Plan>) -> Vec<Plan> {
     let mut out: Vec<Plan> = vec![];
     for p in all {
         match out.iter_mut().find(|o| o.id == p.id) {
-            Some(o) if p.seen > o.seen => *o = p,
-            Some(_) => {}
+            Some(o) => {
+                let old = if p.seen > o.seen { std::mem::replace(o, p) } else { p };
+                for w in o.windows.iter_mut().filter(|w| w.resets_at == 0) {
+                    let same = old.windows.iter().find(|x| x.label == w.label && x.length == w.length && x.resets_at > o.seen);
+                    w.resets_at = same.map_or(0, |x| x.resets_at);
+                }
+            }
             None => out.push(p),
         }
     }
@@ -146,16 +152,54 @@ fn moment(v: &Value) -> Option<i64> {
     Some(t)
 }
 
-/// What Claude Code passes to a status line command on stdin.
-pub fn claude(json: &str, seen: i64) -> Option<Plan> {
-    let v: Value = serde_json::from_str(json).ok()?;
-    let limits = v.get("rate_limits")?;
-    let win = |k: &str, length: i64| {
-        let w = limits.get(k)?;
-        Some(Window { label: String::new(), used: num(w, &["used_percentage"])? as f32, resets_at: secs(num(w, &["resets_at"])?), length })
-    };
-    let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
+fn claude(windows: Vec<Window>, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+}
+/// What our extension for Claude Code writes after an answer, be it in the Claude app, in an editor or in a terminal:
+/// `{"seen": …, "windows": [{"kind": "five_hour", "used": 36, "resets_at": "2026-12-26T17:21:18.000Z"}]}`
+pub fn claude_told(json: &str) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let one = |w: &Value| {
+        let length = match w.get("kind")?.as_str()? {
+            "five_hour" => 5 * 3600,
+            "seven_day" => 7 * DAY,
+            _ => return None,
+        };
+        Some(Window { label: String::new(), used: num(w, &["used"])?.clamp(0.0, 100.0) as f32, resets_at: w.get("resets_at").and_then(moment).unwrap_or(0), length })
+    };
+    claude(v.get("windows")?.as_array()?.iter().filter_map(one).collect(), moment(v.get("seen")?)?)
+}
+/// What Claude Code itself still knows from the last time somebody looked at `/usage`. Its file holds a lot more,
+/// which is not read. A reading older than a week says nothing any more: every limit in it has started over.
+pub fn claude_kept(json: &str, now: i64) -> Option<Plan> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        #[serde(rename = "cachedUsageUtilization")]
+        kept: Option<Value>,
+    }
+    let kept = serde_json::from_str::<File>(json).ok()?.kept?;
+    let seen = moment(kept.get("fetchedAtMs")?).filter(|s| now - s < 7 * DAY)?;
+    let v = kept.get("utilization")?;
+    let win = |k: &str, length: i64| {
+        let w = v.get(k)?;
+        Some(Window { label: String::new(), used: num(w, &["utilization"])?.clamp(0.0, 100.0) as f32, resets_at: w.get("resets_at").and_then(moment).unwrap_or(0), length })
+    };
+    let mut windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
+    // Limits of a single model.
+    for l in v.get("limits").and_then(Value::as_array).into_iter().flatten() {
+        let Some(label) = l.pointer("/scope/model/display_name").and_then(Value::as_str) else { continue };
+        let Some(used) = num(l, &["percent"]) else { continue };
+        windows.push(Window { label: label.into(), used: used.clamp(0.0, 100.0) as f32, resets_at: l.get("resets_at").and_then(moment).unwrap_or(0), length: 7 * DAY });
+    }
+    claude(windows, seen)
+}
+/// The history of percentages the Claude app keeps. It does not say when they start over, so nothing is said about a
+/// limit once all of its time has gone by since.
+pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
+    let win = |k: &str, length: i64| Some(Window { label: String::new(), used: num(last, &[k])?.clamp(0.0, 100.0) as f32, resets_at: 0, length });
+    claude([win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().filter(|w| now - seen < w.length).collect(), seen)
 }
 
 /// The last limits recorded in a Codex session file (one JSON object per line).
@@ -257,10 +301,27 @@ mod tests {
     }
     #[test]
     fn reads_claude() {
-        let p = claude(r#"{"model":{},"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1000},"seven_day":{"used_percentage":58.5,"resets_at":2000}}}"#, 5).unwrap();
-        assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
-        assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
-        assert_eq!(claude("nope", 0), None);
+        let p = claude_told(
+            r#"{"seen":5,"windows":[{"kind":"five_hour","used":34,"resets_at":"1970-01-01T00:16:40.000Z"},{"kind":"seven_day","used":58.5,"resets_at":null},{"kind":"spend_limit","used":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!((p.id.as_str(), p.seen, p.windows), ("claude", 5, vec![win(34.0, 1000, 18000), win(58.5, 0, 7 * DAY)]));
+        for bad in ["nope", "{}", r#"{"seen":5,"windows":[]}"#, r#"{"windows":[{"kind":"five_hour","used":1}]}"#] {
+            assert_eq!(claude_told(bad), None, "{bad}");
+        }
+    }
+    #[test]
+    fn reads_what_claude_remembers() {
+        let f = r#"{"numStartups":9,"oauthAccount":{"x":1},"cachedUsageUtilization":{"fetchedAtMs":1700000000000,"utilization":{
+            "five_hour":{"utilization":5,"resets_at":"2023-11-14T23:00:00.39+00:00"},"seven_day":{"utilization":81,"resets_at":null},"seven_day_opus":null,
+            "limits":[{"kind":"session","percent":5,"scope":null},{"kind":"weekly_scoped","percent":44,"resets_at":"2023-11-20T00:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}}}"#;
+        let at = 1_700_000_000;
+        let p = claude_kept(f, at + 60).unwrap();
+        assert_eq!((p.seen, p.windows.len(), p.windows[0].clone()), (at, 3, win(5.0, 1_700_002_800, 18000)));
+        assert_eq!((p.windows[2].label.as_str(), p.windows[2].used), ("Fable", 44.0));
+        assert_eq!(p.main(Number::Fullest, at).unwrap().used, 81.0);
+        assert_eq!(claude_kept(f, at + 8 * DAY), None, "too old to say anything");
+        assert_eq!((claude_kept("{}", at), claude_kept("nope", at)), (None, None));
     }
     #[test]
     fn reads_the_last_codex_line() {
@@ -296,6 +357,20 @@ mod tests {
         assert_eq!(m("1970-01-01T00:00:05.250Z"), Some(5));
         assert_eq!(moment(&serde_json::json!(1_700_000_000_000i64)), Some(1_700_000_000));
         assert_eq!((m("soon"), m("1970-01-01T"), m("ąęśćżźółnń")), (None, None, None));
+    }
+    #[test]
+    fn reads_what_the_claude_app_writes_down() {
+        const FILE: &str = r#"{"version":2,"samples":[{"t":100000000,"org":"a","u":{"fh":9,"sd":28}},{"t":101000000,"org":"a","u":{"fh":12,"sd":28}},{"t":99000000,"u":{}}]}"#;
+        let used = |now| claude_app(FILE, now).map(|p| p.windows.iter().map(|w| w.used).collect::<Vec<_>>());
+        assert_eq!((used(101_000), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (Some(vec![12.0, 28.0]), Some(vec![28.0]), None));
+        for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
+            assert_eq!(claude_app(bad, 0), None, "{bad}");
+        }
+        // An older reading may know when it starts over.
+        let told = |seen, resets: i64| claude_told(&format!(r#"{{"seen":{seen},"windows":[{{"kind":"five_hour","used":5,"resets_at":{resets}}}]}}"#)).unwrap();
+        let m = merge(vec![told(95_000, 110_000), claude_app(FILE, 101_000).unwrap()]);
+        assert_eq!((m.len(), m[0].windows[0].used, m[0].windows[0].resets_at), (1, 12.0, 110_000));
+        assert_eq!(merge(vec![claude_app(FILE, 101_000).unwrap(), told(95_000, 100_500)])[0].windows[0].resets_at, 0, "that one was over before");
     }
     #[test]
     fn the_newest_reading_counts() {

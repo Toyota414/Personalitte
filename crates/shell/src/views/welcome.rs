@@ -1,12 +1,20 @@
 //! The first run: three short questions and nothing else.
+use crate::claude::Claude;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Edge, Theme};
+use smooth_core::config::{Edge, StartAt, Theme};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
-pub const SIZE: (f32, f32) = (520.0, 400.0);
+/// The same for every step, so that nothing jumps.
+pub fn size(st: &State) -> (f32, f32) {
+    (520.0, if claude(st) { 520.0 } else { 460.0 })
+}
+/// Whether there is a fifth question.
+fn claude(st: &State) -> bool {
+    st.claude != Claude::Missing
+}
 
 pub fn draw(ui: &mut Ui, step: u8) {
     let (st, c) = (ui.st, ui.c);
@@ -27,6 +35,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(h + 20.0);
             for (gl, t) in [
                 (g::KEYBOARD, tr("The Windows key opens Start and search")),
+                (g::FOLDER, tr("Folders open in windows that look like the bar")),
                 (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
                 (g::RESTART, tr("Quit at any time and your taskbar comes back")),
             ] {
@@ -44,13 +53,24 @@ pub fn draw(ui: &mut Ui, step: u8) {
             let set = |t: Theme| Act::Set(Rc::new(move |c| c.look.theme = t));
             ui.segments(
                 a.cut_top(42.0),
-                &[(tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)), (tr("Light").into(), t == Theme::Light, set(Theme::Light)), (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto))],
+                &[
+                    (tr("Black").into(), t == Theme::Black, set(Theme::Black)),
+                    (tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)),
+                    (tr("Light").into(), t == Theme::Light, set(Theme::Light)),
+                    (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto)),
+                ],
             );
             a.cut_top(14.0);
             ui.text(tr("Place on the screen"), a.cut_top(26.0), 12.5, 600, c.dim);
             let e = st.cfg.bar.edge;
             let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
             ui.segments(a.cut_top(42.0), &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);
+            a.cut_top(14.0);
+            ui.text(tr("Windows button"), a.cut_top(26.0), 12.5, 600, c.dim);
+            let s = st.cfg.bar.start;
+            // In the order they have on the screen.
+            let all = [(tr("Left corner"), StartAt::LeftCorner), (tr("Left"), StartAt::Left), (tr("Right"), StartAt::Right), (tr("Right corner"), StartAt::RightCorner)];
+            ui.segments(a.cut_top(42.0), &all.map(|(n, at)| (n.into(), s == at, Act::Set(Rc::new(move |c| c.bar.start = at)))));
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
         }
@@ -58,14 +78,19 @@ pub fn draw(ui: &mut Ui, step: u8) {
             head(ui, &mut a, tr("How deep should it go?"), tr("Everything here can be undone with one click."));
             let g = &st.cfg.general;
             type Row<'a> = (&'a str, &'a str, bool, Act);
-            let rows: [Row; 3] = [
+            let mut rows: Vec<Row> = vec![
                 (tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), g.replace_taskbar, Act::Set(Rc::new(|c| c.general.replace_taskbar ^= true))),
                 (tr("Windows key and Alt+Tab"), tr("Open Start and the window switcher from here"), g.win_key && g.alt_tab, {
                     let on = !(g.win_key && g.alt_tab);
                     Act::Set(Rc::new(move |c| (c.general.win_key, c.general.alt_tab) = (on, on)))
                 }),
+                (tr("Folders open here"), tr("In place of File Explorer, with what you have pinned there"), st.cfg.files.instead, Act::Set(Rc::new(|c| c.files.instead ^= true))),
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
+            if claude(st) {
+                let on = st.claude.on();
+                rows.push((tr("Limits of Claude"), tr("A small extension passes on two percentages, never your account"), on, Act::Claude(!on)));
+            }
             for (t, s, on, act) in rows {
                 let r = a.cut_top(60.0).inset(0.0, 4.0);
                 ui.card(r);

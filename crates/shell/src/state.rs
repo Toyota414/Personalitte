@@ -1,4 +1,5 @@
 //! Everything the interface can show, and everything it can ask for.
+use crate::claude::Claude;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
@@ -76,6 +77,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Files,
     Home,
     Search,
     Alerts,
@@ -86,7 +88,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Files, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +116,10 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// In the file manager: where to go, what to look for, the name of a file.
+    Address,
+    Find,
+    Rename,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,7 +129,9 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Round,
     IconSize,
+    Files(crate::files::Knob),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,13 +221,18 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
-    ClaudeSetup,
+    /// Connect it, or take that back.
+    Claude(bool),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
     ColorPicker,
     Quit,
     RestartExplorer,
+    /// Something in a window of the file manager.
+    Files(crate::files::Do),
+    /// Have the file manager show something.
+    Visit(crate::files::door::Visit),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -352,6 +365,8 @@ pub struct State {
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
+    /// Folders pinned in Windows, for the menu of the file manager: a sign, the name, the path.
+    pub folders: Vec<(char, String, String)>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
@@ -419,16 +434,20 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
-    pub claude_ready: bool,
+    pub claude: Claude,
     pub autostart: bool,
 }
 
 impl State {
+    /// Whether this app is Explorer, and ours takes its place.
+    pub fn is_files(&self, id: &str) -> bool {
+        self.cfg.files.instead && id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER)
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = smooth_core::color::rgb(0x4cc2ff);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::black(accent),
             cfg,
             look,
             accent,
@@ -444,6 +463,7 @@ impl State {
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
+            folders: vec![],
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
@@ -499,7 +519,7 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
-            claude_ready: false,
+            claude: Claude::Missing,
             autostart: false,
         }
     }
@@ -650,7 +670,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
@@ -673,7 +693,7 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {

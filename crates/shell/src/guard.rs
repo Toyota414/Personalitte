@@ -72,17 +72,19 @@ pub fn watch(pid: u32) {
 }
 
 /// Each data folder has its own instance.
-fn name() -> HSTRING {
+fn name(what: &str) -> HSTRING {
     let id = util::data_dir().to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
-    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
+    HSTRING::from(format!("Local\\{what}-{id:016x}"))
 }
 fn running() -> bool {
-    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name()).map(|m| CloseHandle(m)).is_ok() }
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name(BAR)).map(|m| CloseHandle(m)).is_ok() }
 }
-/// `true` when this is the only instance using this data folder.
-pub fn alone() -> bool {
+pub const BAR: &str = "IslandsShell";
+pub const FILES: &str = "IslandsFiles";
+/// `true` when this is the only instance of the bar or of the file manager using this data folder.
+pub fn alone(what: &str) -> bool {
     unsafe {
-        let Ok(m) = CreateMutexW(None, false, &name()) else { return false };
+        let Ok(m) = CreateMutexW(None, false, &name(what)) else { return false };
         // Kept open until the process ends, but not if it belongs to somebody else: it would outlive them.
         let ours = GetLastError() != ERROR_ALREADY_EXISTS;
         if !ours {

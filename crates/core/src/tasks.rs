@@ -52,6 +52,8 @@ pub fn pins_first(order: &mut [String], pins: &[String]) {
 /// Finds the installed app a window belongs to. `apps` are `(id, program behind the shortcut)`.
 pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize> {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    // Our own windows for folders are what the folder icon stands for, too.
+    let aumid = if same(aumid, crate::FILES) { EXPLORER } else { aumid };
     if !aumid.is_empty() {
         if let Some(i) = apps.iter().position(|a| same(a.0, aumid)) {
             return Some(i);
@@ -250,6 +252,7 @@ mod tests {
             ("Microsoft.Windows.Explorer", ""),
         ];
         assert_eq!(match_app("", r"C:\Windows\Explorer.EXE", &apps), Some(4));
+        assert_eq!(match_app(crate::FILES, r"C:\islands.exe", &apps), Some(4));
         assert_eq!(match_app("brave", r"C:\other.exe", &apps), Some(0));
         assert_eq!(match_app("", r"c:\edge\MSEDGE.exe", &apps), Some(2));
         assert_eq!(match_app("", r"C:\L\Discord\app-1.0\Discord.exe", &apps), Some(1));

@@ -31,6 +31,36 @@ fn main() {
                 l.list();
                 println!("second listing {:?}", t.elapsed());
             }
+            // Start and the search of Windows are closed as soon as they come up, for ten seconds.
+            "start" => {
+                wins::watch(std::sync::Arc::new(move |c| {
+                    if matches!(c, wins::Change::Start) {
+                        let t = Instant::now();
+                        std::thread::spawn(move || println!("Start came up; gone: {} after {:?}", wins::close_start(), t.elapsed()));
+                    }
+                }));
+                wait(10_000);
+            }
+            // With a file as well: what can open it.
+            "tools" => {
+                for t in pack::tools(32) {
+                    println!("{t:?}");
+                }
+                for f in std::env::args().skip(2) {
+                    let t = Instant::now();
+                    println!("{f}: {:#?} {:?}", pack::openers(&f, 32), t.elapsed());
+                }
+                break;
+            }
+            // `packs <program> <job> <files>`, waits a moment for the program.
+            "packs" => {
+                let v: Vec<_> = std::env::args().skip(2).collect();
+                use smooth_core::pack::{Job::*, Packer};
+                let t = pack::tools(32).into_iter().find(|t| t.packer == if v[0] == "7" { Packer::SevenZip } else { Packer::WinRar }).unwrap();
+                pack::run(&t, *[Open, Here, Apart, Zip, Own, Ask].iter().find(|j| format!("{j:?}") == v[1]).unwrap(), v[2..].to_vec());
+                wait(2500);
+                break;
+            }
             "apps" => {
                 let v = apps::installed();
                 println!("{} apps, {:?}", v.len(), t.elapsed());
@@ -110,6 +140,29 @@ fn main() {
                     let t = Instant::now();
                     println!("  elsewhere: {} in {:?}", files::elsewhere(q, 8).len(), t.elapsed());
                 }
+            }
+            // For half a minute: what new windows of Explorer show, and how soon that is known. They are closed; with
+            // ONLY=folder just those that show it. APP=program shows it instead, as the bar has it done.
+            "explorer" => {
+                explorer::TAKE.store(true, std::sync::atomic::Ordering::Relaxed);
+                wins::watch(std::sync::Arc::new(move |c| {
+                    if let wins::Change::Folder(h) = c {
+                        let came = Instant::now();
+                        util::thread("replace", move || {
+                            explorer::replace(h, |p, marked| {
+                                println!("{h}: {p:?} {marked:?} after {:?}", came.elapsed());
+                                let explorer::Shows::Folder(f) = p else { return false };
+                                let ours = std::env::var("ONLY").map_or(true, |o| f.eq_ignore_ascii_case(&o));
+                                if let (true, Ok(app)) = (ours, std::env::var("APP")) {
+                                    let _ = std::process::Command::new(app).arg("--files").arg(f).args(marked).spawn();
+                                }
+                                ours
+                            });
+                            println!("{h}: done after {:?}", came.elapsed());
+                        });
+                    }
+                }));
+                wait(std::env::var("FOR").ok().and_then(|n| n.parse().ok()).unwrap_or(30_000));
             }
             "tidy" => util::give_back(),
             // Time to look at the process from outside.

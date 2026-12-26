@@ -1,0 +1,6 @@
+{
+  "name": "bar-limits",
+  "version": "1.0.0",
+  "description": "Tells {app} how much of your Claude plan is used: two percentages and when they start over. Nothing else is read and nothing leaves this computer.",
+  "license": "GPL-3.0-only"
+}

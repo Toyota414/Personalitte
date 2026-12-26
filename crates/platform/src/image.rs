@@ -26,22 +26,35 @@ impl Pixels {
     /// Shrink by averaging; used for colour extraction and blurring.
     pub fn shrink(&self, w: u32, h: u32) -> Pixels {
         let (w, h) = (w.clamp(1, self.w.max(1)), h.clamp(1, self.h.max(1)));
+        // Which of the old pixels each new one lies on, and how much of each it covers.
+        fn shares(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
+            let k = from as f32 / to as f32;
+            (0..to)
+                .map(|i| {
+                    let (a, b) = (i as f32 * k, (i + 1) as f32 * k);
+                    let (first, last) = (a as usize, (b.ceil() as usize).min(from as usize));
+                    let v: Vec<f32> = (first..last.max(first + 1)).map(|p| (b.min(p as f32 + 1.0) - a.max(p as f32)).max(0.0)).collect();
+                    let all = v.iter().sum::<f32>().max(1e-6);
+                    (first, v.into_iter().map(|s| s / all).collect())
+                })
+                .collect()
+        }
+        let (cols, rows) = (shares(self.w, w), shares(self.h, h));
         let mut out = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h {
-            let (y0, y1) = (y * self.h / h, ((y + 1) * self.h / h).max(y * self.h / h + 1));
-            for x in 0..w {
-                let (x0, x1) = (x * self.w / w, ((x + 1) * self.w / w).max(x * self.w / w + 1));
-                let mut s = [0u32; 4];
-                for yy in y0..y1 {
-                    for p in self.bgra[((yy * self.w + x0) * 4) as usize..((yy * self.w + x1) * 4) as usize].as_chunks::<4>().0 {
+        let mut line = vec![0f32; w as usize * 4];
+        for (y0, ys) in &rows {
+            line.fill(0.0);
+            for (y, share) in ys.iter().enumerate() {
+                let row = self.bgra[(y0 + y) * self.w as usize * 4..][..self.w as usize * 4].as_chunks::<4>().0;
+                for ((x0, xs), sum) in cols.iter().zip(line.as_chunks_mut::<4>().0) {
+                    for (p, s) in row[*x0..].iter().zip(xs) {
                         for i in 0..4 {
-                            s[i] += p[i] as u32;
+                            sum[i] += p[i] as f32 * s * share;
                         }
                     }
                 }
-                let n = (y1 - y0) * (x1 - x0);
-                out.extend(s.map(|v| (v / n) as u8));
             }
+            out.extend(line.iter().map(|v| (v + 0.5) as u8));
         }
         Pixels { w, h, bgra: out }
     }
@@ -244,6 +257,18 @@ mod tests {
         let t = trim(p);
         assert_eq!((t.w, t.h), (16, 16));
         assert_eq!(t.bgra.as_chunks::<4>().0.iter().filter(|q| q[3] == 255).count(), 8 * 16);
+    }
+    #[test]
+    fn shrinking_counts_every_pixel_once() {
+        // A white line one pixel wide keeps its light, wherever it is.
+        for at in 0..10usize {
+            let mut p = Pixels { w: 10, h: 1, bgra: vec![0; 40] };
+            p.bgra[at * 4..at * 4 + 4].fill(240);
+            let s = p.shrink(4, 1);
+            assert_eq!((s.w, s.h), (4, 1));
+            let sum: i32 = s.bgra.as_chunks::<4>().0.iter().map(|q| q[0] as i32).sum();
+            assert!((sum - 96).abs() <= 1, "{at}: {sum}");
+        }
     }
     #[test]
     fn blur_keeps_brightness() {

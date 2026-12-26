@@ -2,6 +2,7 @@
 name = "smooth-core"
 description = "Configuration, layout and logic of the Smooth shell, free of OS code"
 version.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true

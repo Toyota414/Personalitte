@@ -1,6 +1,9 @@
-# How Smooth works
+# How it works
 
-This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
+This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code. Most of it was written
+for [Smooth](https://github.com/fursonek/smooth), which this program is made from, and still says “Smooth” where nothing has changed. What was
+added is under [The name](#the-name), [The file manager](#the-file-manager), [In the place of Explorer](#in-the-place-of-explorer) and
+[The limits of Claude](#the-limits-of-claude).
 
 ## Rules
 
@@ -25,6 +28,12 @@ shell    state, views, input, and the loop that ties them together
 
 `compose` knows nothing about the shell, `platform` draws nothing, and `core` has no Windows in it.
 
+## The name
+
+`brand.toml` holds the name, the language the program starts with, the repository new versions come from, and the name before, if there was one. `core/build.rs`
+and `shell/build.rs` read it, so the rest of the code only knows `APP`, `EXE`, `Lang::first`, `REPO` and `FORMERLY`. The program is built as `app.exe`; `pack.ps1` gives it its real name. When the name changes,
+`install::moved` takes settings, autostart and the entry in *Installed apps* along at the next start.
+
 ## One screen
 
 Each monitor has a pair of windows covering all of it:
@@ -33,8 +42,12 @@ Each monitor has a pair of windows covering all of it:
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
 One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place. Start does so in any case when its
+button is in a corner (`overlay::floats`): the menu is looked for above the button, not in the middle of the screen.
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
+
+The Windows button is drawn among the apps, or as an island of its own in a corner (`StartAt`). That island is not in the order of the others: `layout::islands` puts it
+there last, and keeps as much free at the other end, so that the middle stays the middle.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
 
@@ -117,6 +130,9 @@ not return within the time Windows allows, it would be removed without notice, s
 its idea of the held keys with the real one, since key releases disappear behind the lock screen and administrator prompts. And a release always
 goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
 
+Windows keeps the keys from us while a program that runs as administrator is in front, and a touch pad may ask for the search by itself. So when Start or the search of Windows comes up all the
+same (`wins::is_start`), it gets an Escape and ours opens once it has gone; until then Windows gives the keyboard to nobody else.
+
 ## Handing on the keyboard
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
@@ -198,6 +214,49 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
+## The file manager
+
+The same program, started with `--files`, is a file manager: a process of its own, so a slow disk or a broken shell extension cannot hold up the bar, and nothing of
+it is in memory while no folder is open. One process has all its windows (`shell/files/house.rs`), and ends with the last of them. A second start hands
+its folder over and is gone (`door.rs`, by `WM_COPYDATA`).
+
+| | |
+|---|---|
+| `core/files.rs` | settings, order of names, what is marked, where cells lie, paths, history; without Windows and tested |
+| `platform/folder.rs` | listing, searching, watching, copying and deleting (`IFileOperation`, so undo, the recycle bin and questions are those of Windows), menus of the shell, pinned folders |
+| `plan.rs` | where every part of a window is |
+| `pane.rs`, `view.rs` | what is known, and how it is painted |
+| `skin.rs`, `sheet.rs` | the pieces on the compositor; a long folder is painted in strips, and only near what can be seen |
+| `frame.rs` | the windows and their procedures: resizing, snapping, shadows |
+| `hands.rs`, `drag.rs` | mouse, keyboard, drag and drop |
+| `deeds.rs`, `pop.rs` | what can be done, and the menus that offer it |
+| `pics.rs` | icons and previews, loaded by threads and given back when nobody looks at them |
+| `show.rs` | a window with made-up files, for `--render files…` |
+
+A window has no frame of Windows and yet behaves like one: it keeps `WS_OVERLAPPEDWINDOW`, takes the whole of itself as its inside, and answers hit tests with what lies
+there. So snapping, the flyout over the maximise button and Win+arrows come from Windows. The shadow is a second window, since islands have several and Windows draws one.
+
+The folders at the side are the ones pinned in Windows, read and changed through the shell (`System.Home.IsPinned`, `pintohome`, `unpinfromhome`). There is no list of
+our own that could differ.
+
+## In the place of Explorer
+
+With *Open every folder here* the icon, Win+E and paths opened from the bar go straight to our file manager. Everything else that opens a folder asks Explorer, and Explorer cannot be
+told to leave that to somebody else without writing to the registry for good, or putting code into it. So `platform/explorer.rs` lets it happen:
+
+1. The hook for window events, which the bar has anyway, says that a window of Explorer comes up. It is hidden at once, before Windows has faded it in.
+2. `IShellWindows` knows which folder it shows and, a moment later, which files are marked in it.
+3. Ours shows the same, and the window of Explorer is closed.
+
+Every folder has an order of its own (`Settings::orders`, by path in small letters); a folder nobody has sorted is sorted by name. 7-Zip and WinRAR are started with a command line
+(`core/pack.rs` writes it, `platform/pack.rs` finds and runs them), so none of their code is loaded into ours. The programs under *Open with* are those Windows recommends.
+
+What is not a folder (Control Panel, a phone, a zip file, fonts) comes back into sight and stays Explorer's. If anything does not answer in time, so does the window: rather the old one than
+none. Explorer keeps one window ready in hiding and uses it again, so a handle that was seen before may well be a new visit. *Open in Windows Explorer* announces itself first, and that one window
+is let through. When the bar ends, all of this ends with it.
+
+The desktop, the windows for opening and saving files, and the desktop's own icons are parts of Explorer or of other programs, and stay what they are.
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
@@ -217,6 +276,17 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## The limits of Claude
+
+Claude Code tells its limits to a status line, and only where there is one: in a terminal, not in the desktop app. Its extensions are told in both. So *Connect* puts a
+very small one into `~/.claude/skills/bar-limits` (`shell/bar-limits/`). After every answer it writes what is used and when it starts over to `~/.claude/bar-limits.json`, and
+the bar reads that. Nothing is sent anywhere, no account is touched, and *Disconnect* removes the folder.
+
+Claude Code reads its extensions when a conversation starts. One that was open before *Connect* needs `/reload-plugins`; the panel says so until the first numbers are there.
+
+Until it has spoken for the first time there is `~/.claude.json`, where Claude Code sometimes keeps the last numbers it has seen. They are shown with their age. The desktop app keeps a
+history of the percentages (`plan-usage-history.json`), which is read too once Claude has been connected; it does not say when they start over. Its other files hold a session and are not looked at.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -232,47 +302,54 @@ process means nothing. An app counts as gone when its entry is, and only then do
 `shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks 40 seconds after it starts and every six hours, and tells about each
 version once. It never installs anything by itself.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
+A release counts if it is neither a draft nor a preview, its number is higher, and it has exactly one `.exe`, in the repository of `brand.toml` or one of the same owner, with a
+SHA-256 sum. Its name does not matter, so that a new name does not cut off those who have the old one. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
 against somebody who can publish releases here; that would take a signature.
 
 A running program cannot be overwritten, but it can be renamed. So:
 
-1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with `Smooth x.y.z`, the version it was announced as.
+1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with a name and `x.y.z`, the version it was announced as.
    A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
 2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
 3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
    windows by then, the names are changed back, the old version starts, and says what happened.
 4. The new copy deletes `smooth.old.exe` once that is over.
 
-So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
+A window of the file manager may still be open from the old file. It stays usable, and the file goes once nobody needs it (`smooth.old1.exe`… if yet another update comes first).
+
+So two things have to stay as they are, because older versions rely on them: one `.exe` in a release, and the answer to `--version`.
 
 GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
 it signs in by itself, and Smooth never sees a token.
 
 ## Files
 
-In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
+In `%LOCALAPPDATA%\<name>` (or the folder in `SMOOTH_HOME`):
 
 | | |
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
+| `files.toml` | the settings of the file manager, written only by it |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
-| `claude.json` | the last plan limits Claude Code reported |
-| `crash.txt` | the last panic, if there was one; it is not sent anywhere |
+| `claude.json` | the last plan limits Claude Code reported to its status line |
+| `crash.txt`, `crash-files.txt` | the last panic of the bar or the file manager, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
 
 ## Trying things
 
-- `smooth --try` starts beside the taskbar and takes no keys.
-- `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+Here `app` is `target\fast\app.exe` or `target\release\app.exe`.
+
+- `app --try` starts beside the taskbar and takes no keys.
+- `app --files <folder>` is the file manager alone.
+- `app --render <view> out.png [light] [pt|pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
-- `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
+- `app --render files[-panel][-list][-home][-marked][-tune][-tabs][-ask]… out.png [size=1080x680]` paints a window of the file manager.
+- `app --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
 - `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.

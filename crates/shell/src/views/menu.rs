@@ -1,4 +1,5 @@
 //! Right-click menus.
+use crate::files::door::{self, Visit};
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -16,6 +17,8 @@ struct Item {
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
+/// More pinned folders than that would make the menu of the file manager taller than some screens.
+const FOLDERS: usize = 14;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
 
@@ -36,19 +39,25 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let windows = st.windows_on(id, monitor).len();
             let open = windows > 0;
             let game = id.starts_with("steam:");
+            let files = st.is_files(id);
             let mut v = vec![];
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
             }
-            if !game {
+            if !game && !files {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
             if windows > 1 {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
+            }
+            if files {
+                v.push(None);
+                v.extend(st.folders.iter().take(FOLDERS).map(|(glyph, name, path)| i(*glyph, name, Act::Visit(Visit::to(path)))));
+                v.push(i(g::DELETE, tr("Recycle bin"), Act::Visit(Visit::to(door::BIN))));
             }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
@@ -87,7 +96,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+                v = vec![i(g::DOWNLOAD, tr("Update {app}"), Act::Open(What::Update)), None];
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),

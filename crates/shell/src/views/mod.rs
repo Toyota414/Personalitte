@@ -76,6 +76,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
+        What::Island(I::Start) => ICONS,
+        What::Island(I::Clock) => CLOCK | NOTES,
+        What::Island(I::Notes) => NOTES | ICONS | APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -170,7 +173,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
-        What::Welcome(_) => welcome::SIZE,
+        What::Welcome(_) => welcome::size(st),
     }
 }
 
@@ -183,16 +186,21 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
+/// How round things are at the moment, in per cent: `look.round`.
+pub static ROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
 /// Corner radius of the glass.
 pub fn radius(w: &What, h: f32) -> f32 {
-    match w {
-        What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
-        _ => 28.0,
-    }
+    let round = ROUND.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0;
+    round
+        * match w {
+            What::Island(_) => (h / 2.0).min(24.0),
+            What::Menu(_) => 18.0,
+            What::Carried(_) => 15.0,
+            What::Tip(_) => 11.0,
+            What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+            _ => 28.0,
+        }
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
@@ -240,7 +248,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
         st.tab = Tab::Todo;

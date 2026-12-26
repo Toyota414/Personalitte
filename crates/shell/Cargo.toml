@@ -2,13 +2,15 @@
 name = "smooth-shell"
 description = "A shell for Windows 11: a floating bar of glass islands and a pill that turns into whatever you need"
 version.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 
+# Neutral on purpose: `pack.ps1` and the release give the file its real name, from `brand.toml`.
 [[bin]]
-name = "smooth"
+name = "app"
 path = "src/main.rs"
 
 [dependencies]

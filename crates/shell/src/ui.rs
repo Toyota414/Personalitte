@@ -2,7 +2,7 @@
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -85,6 +85,34 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
+    pub const CUT: char = '\u{E8C6}';
+    pub const RENAME: char = '\u{E8AC}';
+    pub const FORWARD: char = '\u{E72A}';
+    pub const ABOVE: char = '\u{E74A}';
+    pub const GRID: char = '\u{F0E2}';
+    pub const LIST: char = '\u{E8FD}';
+    pub const SORT: char = '\u{E8CB}';
+    pub const MUSIC: char = '\u{E8D6}';
+    pub const VIDEO: char = '\u{E714}';
+    pub const CLOUD: char = '\u{E753}';
+    pub const STICK: char = '\u{E88E}';
+    pub const SHARE: char = '\u{E8CE}';
+    pub const DISC: char = '\u{E958}';
+    pub const MINIMIZE: char = '\u{E921}';
+    pub const MAXIMIZE: char = '\u{E922}';
+    pub const NORMAL: char = '\u{E923}';
+    pub const SHUT: char = '\u{E8BB}';
+    pub const UNDO: char = '\u{E7A7}';
+    pub const REDO: char = '\u{E7A6}';
+    pub const REFRESH: char = '\u{E72C}';
+    pub const TERMINAL: char = '\u{E756}';
+    pub const NEW_FOLDER: char = '\u{E8F4}';
+    pub const ZIP: char = '\u{F012}';
+    pub const OPEN_WITH: char = '\u{E7AC}';
+    pub const NEW_WINDOW: char = '\u{E78B}';
+    pub const WARNING: char = '\u{E7BA}';
+    pub const ASCENDING: char = '\u{E70E}';
+    pub const DESCENDING: char = '\u{E70D}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
     pub const CHARGING: [char; 11] = ['\u{E85A}', '\u{E85B}', '\u{E85C}', '\u{E85D}', '\u{E85E}', '\u{E85F}', '\u{E860}', '\u{E861}', '\u{E862}', '\u{E83E}', '\u{EA93}'];
 }
@@ -219,7 +247,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.p.fill(r, 16.0, self.c.card);
+        self.p.fill(r, 16.0 * self.st.cfg.look.round, self.c.card);
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
@@ -359,6 +387,17 @@ impl<'a, 'p> Ui<'a, 'p> {
             },
         }
     }
+    /// The mark of a service: a burst for Claude, for others the icon of their program if it is here, or a letter.
+    pub fn maker(&self, maker: &str, r: Rect) {
+        if maker == "Claude" {
+            return burst(self.p, r, maker_color(&self.c, maker));
+        }
+        let app = self.st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(maker)).or_else(|| self.st.apps.iter().find(|a| a.name.starts_with(maker)));
+        match app {
+            Some(a) => self.picture(&IconRef::App(a.id.clone()), r),
+            None => letter(self.p, &self.c, maker, r),
+        }
+    }
     /// Who a notification is from: their picture with the app in the corner, or just the app.
     pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
@@ -378,6 +417,26 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
         self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), 13.0, 600, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), 12.0, 400, self.c.faint);
+    }
+}
+
+/// The colour a service is known by.
+pub fn maker_color(c: &Palette, maker: &str) -> Color {
+    match maker {
+        "Claude" if c.dark => rgb(0xd97757),
+        "Claude" => rgb(0xb9552f),
+        "Codex" if c.dark => rgb(0xe8e8ec),
+        _ => c.accent,
+    }
+}
+/// Rays around a point, none of them quite like the next.
+fn burst(p: &Painter, r: Rect, col: Color) {
+    const LONG: [f32; 11] = [1.0, 0.84, 0.97, 0.88, 1.0, 0.82, 0.95, 0.9, 0.99, 0.85, 0.94];
+    let half = r.h.min(r.w) / 2.0;
+    for (i, k) in LONG.iter().enumerate() {
+        let (s, c) = ((i as f32 + 0.18) / LONG.len() as f32 * std::f32::consts::TAU).sin_cos();
+        let l = half * k - half * 0.09;
+        p.line((r.cx(), r.cy()), (r.cx() + s * l, r.cy() - c * l), half * 0.185, col);
     }
 }
 
@@ -405,13 +464,15 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
 
 /// `1,5 GB` style, short.
 pub fn bytes(n: u64) -> String {
+    const K: f64 = 1024.0;
     let n = n as f64;
+    // Never more than three digits, and never `0,9 TB` for what is 950 GB.
     let (v, u) = match n {
-        n if n >= 1e12 => (n / 1099511627776.0, "TB"),
-        n if n >= 1e9 => (n / 1073741824.0, "GB"),
-        n if n >= 1e6 => (n / 1048576.0, "MB"),
-        _ => (n / 1024.0, "KB"),
+        n if n >= 999.5 * K * K * K => (n / (K * K * K * K), "TB"),
+        n if n >= 999.5 * K * K => (n / (K * K * K), "GB"),
+        n if n >= 999.5 * K => (n / (K * K), "MB"),
+        // Something is more than nothing.
+        _ => ((n / K).ceil(), "KB"),
     };
-    let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+    format!("{} {u}", smooth_core::i18n::decimal(v, (v < 100.0 && u != "KB") as usize))
 }

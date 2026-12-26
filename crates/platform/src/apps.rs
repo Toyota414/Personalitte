@@ -224,9 +224,11 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
     }
+    icon_of(&item(id).ok()?, px)
+}
+pub(crate) fn icon_of(it: &IShellItem, px: i32) -> Option<Pixels> {
     unsafe {
-        let it = item(id).ok()?;
-        if let Some(p) = drawn(&it, px) {
+        if let Some(p) = drawn(it, px) {
             return Some(image::trim(p));
         }
         let f: IShellItemImageFactory = it.cast().ok()?;
@@ -244,14 +246,16 @@ fn drawn(it: &IShellItem, px: i32) -> Option<Pixels> {
         let (mut path, mut index, mut flags) = ([0u16; 1024], 0, 0);
         x.GetIconLocation(GIL_FORSHELL, &mut path, &mut index, &mut flags).ok()?;
         let mut h = HICON::default();
+        // Between 48 and 256 most icons have nothing, and Windows would blow up the smaller one.
+        let from = if px > 48 { 256 } else { px };
         if flags & GIL_NOTFILENAME == 0 {
-            SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
+            SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut h), None, from as u32).ok().ok()?;
         } else {
-            x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, px as u32).ok()?;
+            x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, from as u32).ok()?;
         }
         let p = image::from_hicon(h);
         let _ = DestroyIcon(h);
-        p
+        p.map(|p| if p.w > px as u32 { p.shrink(px as u32, px as u32) } else { p })
     }
 }
 /// A small preview of a file: the picture itself, a page, a video frame, or else its icon.
@@ -391,7 +395,7 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
     }
     out
 }
-fn link_target(lnk: &str) -> Option<String> {
+pub fn link_target(lnk: &str) -> Option<String> {
     unsafe {
         let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
         Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())

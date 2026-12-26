@@ -1,7 +1,8 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
+use crate::files::door::{self, Visit};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{floats, grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -10,8 +11,9 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::tasks::EXPLORER;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, folder, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -37,6 +39,10 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
+                if matches!(&m, Menu::App(id) if self.st.is_files(id)) {
+                    // What was pinned meanwhile appears a moment later.
+                    jobs::folders(&self.link);
+                }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
@@ -49,7 +55,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -59,6 +65,7 @@ impl App {
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
+            Act::NewWindow(id) if self.st.is_files(&id) => self.folder(Visit { new: true, ..Default::default() }),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
@@ -336,7 +343,11 @@ impl App {
                 self.expect();
                 self.close(false);
                 let shot = u.starts_with("ms-screenclip:");
+                let ours = self.st.cfg.files.instead;
                 util::thread("open", move || {
+                    if ours && folder::is_dir(&u) && door::show(&Visit::to(&u)) {
+                        return;
+                    }
                     if shot {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
@@ -344,10 +355,16 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Visit(v) => self.folder(v),
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
-                util::thread("open", move || util::reveal(&p));
+                let ours = self.st.cfg.files.instead;
+                util::thread("open", move || {
+                    if !ours || !door::show(&Visit::file(&p)) {
+                        util::reveal(&p);
+                    }
+                });
             }
             Act::Copy(t) => {
                 if self.copy(&t) {
@@ -368,12 +385,16 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
-            Act::ClaudeSetup => {
-                match crate::install::claude_setup() {
-                    Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
-                    Err(e) => self.say(tr("That did not work"), &e),
+            Act::Claude(on) => {
+                match on {
+                    true => match crate::claude::connect() {
+                        Ok(()) => self.say("Claude", tr("Connected. In conversations that are already open, type /reload-plugins once")),
+                        Err(e) => self.say(tr("That did not work"), &e.to_string()),
+                    },
+                    false => crate::claude::disconnect(),
                 }
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude = crate::claude::state();
+                self.later(Tick::Limits, 0);
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
@@ -389,6 +410,7 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
+            Act::Files(_) => {}
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();
@@ -445,7 +467,19 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
+    /// Show a folder.
+    fn folder(&mut self, v: Visit) {
+        self.expect();
+        self.close(false);
+        self.starts(EXPLORER);
+        util::thread("folder", move || {
+            door::show(&v);
+        });
+    }
     fn launch(&mut self, id: String, admin: bool) {
+        if self.st.is_files(&id) && !admin {
+            return self.folder(Visit::default());
+        }
         self.expect();
         self.close(false);
         self.starts(&id);
@@ -509,7 +543,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Address | Field::Find | Field::Rename => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };

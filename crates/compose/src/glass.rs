@@ -60,22 +60,57 @@ impl GlassStyle {
 }
 
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
-    let half = n as f32 / 2.0;
-    let edge = half - reach;
     let mut out = Vec::with_capacity((n * n * 4) as usize);
     for y in 0..n {
         for x in 0..n {
-            let (px, py) = ((x as f32 + 0.5 - half).abs(), (y as f32 + 0.5 - half).abs());
-            let (qx, qy) = (px - edge + corner, py - edge + corner);
-            let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
-            // A wide soft fall-off plus a tight contact shadow.
-            let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.62;
-            let tight = (1.0 - (d / (reach * 0.22)).clamp(0.0, 1.0)).powi(2) * 0.30;
-            let a = ((soft + tight) * strength).clamp(0.0, 1.0);
-            out.extend_from_slice(&[0, 0, 0, (a * 255.0).round() as u8]);
+            let a = shadow(away((n, n), (x as f32 + 0.5, y as f32 + 0.5), reach, corner), reach) * strength;
+            out.extend_from_slice(&[0, 0, 0, (a.clamp(0.0, 1.0) * 255.0).round() as u8]);
         }
     }
     out
+}
+/// How far a pixel is from the rounded shape that lies `reach` inside a picture of this size; negative within it.
+fn away(size: (u32, u32), at: (f32, f32), reach: f32, corner: f32) -> f32 {
+    let part = |n: u32, v: f32| (v - n as f32 / 2.0).abs() - (n as f32 / 2.0 - reach) + corner;
+    let (qx, qy) = (part(size.0, at.0), part(size.1, at.1));
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner
+}
+/// How dark it is this far from the edge of what throws the shadow.
+fn shadow(d: f32, reach: f32) -> f32 {
+    // A wide soft fall-off plus a tight contact shadow.
+    let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.62;
+    let tight = (1.0 - (d / (reach * 0.22)).clamp(0.0, 1.0)).powi(2) * 0.30;
+    soft + tight
+}
+/// The shadow of something that is in another window: nothing is painted where that lies, so what is made of glass is
+/// not darkened by it. For a shape of this size in pixels; stretch it over the shape made larger by `reach` on every side.
+pub fn shade(gfx: &Rc<Gfx>, size: (f32, f32), reach: f32, corner: f32, strength: f32) -> Result<CompositionNineGridBrush> {
+    let drop = (reach * 0.18).round();
+    let corner = corner.min(size.0 / 2.0).min(size.1 / 2.0);
+    // What lies in the middle of a side is the same everywhere, unless the side is too short to have a middle.
+    let inset = (corner + drop + 1.0).ceil();
+    let part = |v: f32| if v > inset * 2.0 + 2.0 { ((inset + reach) * 2.0 + 2.0, inset + reach) } else { (v + reach * 2.0, 0.0) };
+    let ((w, left), (h, top)) = (part(size.0), part(size.1));
+    let n = (w as u32, h as u32);
+    let mut px = Vec::with_capacity((n.0 * n.1 * 4) as usize);
+    for y in 0..n.1 {
+        for x in 0..n.0 {
+            let here = (x as f32 + 0.5, y as f32 + 0.5);
+            let dark = shadow(away(n, (here.0, here.1 - drop), reach, corner), reach);
+            let outside = (away(n, here, reach, corner) + 0.5).clamp(0.0, 1.0);
+            // It must have come to nothing where the picture ends.
+            let a = dark * strength * outside * ((n.1 as f32 - here.1) / drop.max(1.0)).min(1.0);
+            px.extend_from_slice(&[0, 0, 0, (a.clamp(0.0, 1.0) * 255.0).round() as u8]);
+        }
+    }
+    let layer = gfx.layer()?;
+    layer.paint(w, h, 1.0, |p| p.raw(n.0, n.1, &px))?;
+    layer.stretch()?;
+    let nine = gfx.compositor.CreateNineGridBrush()?;
+    nine.SetInsetsWithValues(left, top, left, top)?;
+    nine.SetIsCenterHollow(left > 0.0 && top > 0.0)?;
+    nine.SetSource(layer.brush())?;
+    Ok(nine)
 }
 
 /// Where a piece of glass is, in physical pixels of its overlay. `ax`/`ay` say which point of it

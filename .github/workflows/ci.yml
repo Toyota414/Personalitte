@@ -36,9 +36,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo build --release --locked -p smooth-shell
-      - run: target\release\smooth.exe --version
+      # The program gets its name from brand.toml.
+      - run: ./pack.ps1
+        shell: pwsh
+      - run: dist/*.exe --version
+        shell: bash
       - uses: actions/upload-artifact@v4
         with:
-          name: smooth-x64
-          path: target/release/smooth.exe
+          name: program-x64
+          path: dist/*.exe

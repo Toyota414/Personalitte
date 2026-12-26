@@ -15,6 +15,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
+      # In a fork `gh` would otherwise ask which of the two is meant.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
       - name: The tag, the program and the changelog agree
@@ -23,10 +25,17 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+      - name: People can update from here
+        run: grep -qx "repo = \"$GITHUB_REPOSITORY\"" brand.toml
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
+      # The program gets its name from brand.toml.
+      - run: ./pack.ps1
+        shell: pwsh
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+        run: |
+          said="$(dist/*.exe --version | tr -d '\r')"
+          test "${said##* }" = "${TAG#v}"
+          echo "TITLE=$said" >> "$GITHUB_ENV"
+      # Running copies look for the one .exe of a release, and compare it with the sum GitHub keeps.
+      - run: gh release create "$TAG" dist/*.exe --verify-tag --title "$TITLE" --notes-file notes.md

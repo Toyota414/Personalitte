@@ -76,7 +76,7 @@ fn releases() {
         &[
             r##"{"tag_name":"v0.3.0","html_url":"https://github.com/fursonek/smooth/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/fursonek/smooth/releases/assets/1","browser_download_url":"https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe"}]}"##,
         ],
-        |t| drop(release::read(t)),
+        |t| drop(release::read_from(t, "fursonek/smooth")),
     );
 }
 
@@ -88,9 +88,15 @@ fn plan_limits() {
         }
         let _ = p.main(Default::default(), 1_782_290_000);
     };
-    feed(&[r#"{"rate_limits":{"five_hour":{"used_percentage":58.2,"resets_at":1782300000},"seven_day":{"used_percentage":34,"resets_at":1782900000}},"model":{"display_name":"x"}}"#], |t| {
-        usage::claude(t, 1_782_290_000).into_iter().for_each(look)
+    feed(&[r#"{"seen":1782290000,"windows":[{"kind":"five_hour","used":58.2,"resets_at":"2026-12-26T17:21:18.000Z"},{"kind":"seven_day","used":34,"resets_at":null}]}"#], |t| {
+        usage::claude_told(t).into_iter().for_each(look)
     });
+    feed(
+        &[
+            r#"{"a":[1],"cachedUsageUtilization":{"fetchedAtMs":1782290000000,"utilization":{"five_hour":{"utilization":5,"resets_at":"2026-12-26T17:21:18.39+00:00"},"limits":[{"percent":44,"resets_at":"2026-12-28T00:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}}}"#,
+        ],
+        |t| usage::claude_kept(t, 1_782_290_000).into_iter().for_each(look),
+    );
     feed(
         &[
             r#"{"displayName":"Work","driver":"cursor","instanceId":"cursor_work","enabled":true,"usageLimits":{"checkedAt":"2026-12-24T21:05:33.309Z","windows":[{"label":"Overall","usedPercent":66.6,"resetsAt":"2027-01-16T12:10:54.000Z","windowDurationMins":44640}],"resetCredits":{"availableCount":1}}}"#,
@@ -123,6 +129,48 @@ fn typed_text() {
     feed(&[&text], |t| {
         let c = config::Config::parse(t);
         assert!(c.bar.order.contains(&config::Island::Apps) && (0.3..=0.95).contains(&c.look.tint));
+    });
+}
+
+#[test]
+fn names_and_paths() {
+    use files::*;
+    use std::cmp::Ordering::Equal;
+    let text = toml::to_string_pretty(&Settings { colors: [("c:\\a".to_string(), "#a78bfa".to_string())].into(), ..Default::default() }).unwrap();
+    feed(&[&text], |t| {
+        let s = Settings::parse(t);
+        assert!((40.0..=192.0).contains(&s.icon) && (0.0..=1.0).contains(&s.round) && s.columns.iter().all(|w| (60.0..=400.0).contains(w)));
+    });
+    // Sorting may stop the program when an order is not one.
+    let mut seen: Vec<String> = vec![];
+    feed(&["file 10 (2).txt", "IMG_0012.jpg", "007", "Zażółć 3a"], |n| {
+        let _ = (wrong(n), ext(n), n.split_at(stem(n)), fits(n, &words("*.txt ab c")), jump([n, "b"].into_iter(), n, Some(0)));
+        seen.push(n.into());
+        if let [.., a, b, c] = seen.as_slice() {
+            assert_eq!(natural(a, b), natural(b, a).reverse(), "{a:?} {b:?}");
+            for (a, b, c) in [(a, b, c), (b, c, a), (c, a, b), (b, a, c), (a, c, b), (c, b, a)] {
+                if natural(a, b).is_le() && natural(b, c).is_le() {
+                    assert!(natural(a, c).is_le(), "{a:?} {b:?} {c:?}");
+                    assert!(natural(a, c) != Equal || natural(a, b) == Equal, "{a:?} {b:?} {c:?}");
+                }
+            }
+        }
+    });
+    seen.sort_by(|a, b| natural(a, b));
+    feed(&[r"C:\Users\Ada\Documents\Łódź 😀", r"\\server\share\a\b", r"D:\"], |p| {
+        let v = crumbs(p);
+        assert!(v.len() < 100);
+        let _ = (
+            name(p),
+            join(p, "a"),
+            parent(p),
+            within(p, r"C:\Users"),
+            within(r"C:\Users", p),
+            same(p, "c:"),
+            below(p, r"C:\Users"),
+            below(r"C:\Users\Ada", p),
+            deed(&[p.to_string()], r"D:\", false, false, false),
+        );
     });
 }
 

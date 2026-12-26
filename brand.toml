@@ -1,0 +1,17 @@
+# A identidade do programa mora só aqui. Troque, rode `pack.ps1` e pronto: janelas,
+# pastas, registro, textos, atualizações e o nome do .exe passam a usar o nome novo.
+
+# Letras, números, espaço, "-" e "_".
+name = "Personalitte"
+
+# Idioma em que o programa abre: "pt", "en", "pl", ou "auto" para seguir o Windows de cada
+# pessoa. Quem quiser troca em Configurações → Geral → Idioma.
+language = "pt"
+
+# Repositório do GitHub de onde as pessoas recebem as versões novas, no formato
+# "usuario/repositorio". Vazio = o programa não procura atualizações.
+repo = "Toyota414/Personalitte"
+
+# Trocou o nome depois de já ter distribuído? Escreva aqui o nome antigo: na primeira
+# vez que a versão nova abrir, as configurações de cada pessoa passam para o nome novo.
+formerly = ""
