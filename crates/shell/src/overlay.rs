@@ -401,6 +401,11 @@ impl Overlay {
         };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
+            // Alt+Tab is only looked at for a moment: nothing in it moves, comes slowly or goes slowly.
+            let quick = |w: &What| *w == What::Switcher;
+            let still = slot.as_ref().map(|s| &s.what).or(want.as_ref().map(|p| &p.what)).is_some_and(quick);
+            let motion = Motion { reduced: motion.reduced || still, ..motion };
+            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
@@ -416,8 +421,7 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover())?;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
@@ -520,7 +524,7 @@ impl Overlay {
             self.thumbs.clear();
             self.thumbs_at = None;
         } else {
-            self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
+            self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { Duration::ZERO } else { motion.popover() });
         }
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {

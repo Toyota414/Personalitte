@@ -125,6 +125,8 @@ impl App {
                 }
             }
             Act::Window(h) => {
+                // Or letting go of Alt would switch once more, to what was selected before the click.
+                self.end_switch();
                 self.close(false);
                 wins::activate(h);
             }

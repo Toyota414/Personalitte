@@ -256,10 +256,7 @@ impl App {
         // Pointing chooses in the switcher only after the cursor has moved.
         if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
             if self.switch_cursor.is_none() {
-                if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
-                    self.st.selected = i;
-                    self.dirty |= topic::VIEW;
-                }
+                self.select_window(*w);
             }
         }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
@@ -360,6 +357,11 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // What is pressed is what is meant, even if Alt is let go before the button is.
+        if let (Some(What::Switcher), Act::Window(w), Button::Left) = (self.panel(), &spot.act, button) {
+            util::pressed(VK_LBUTTON);
+            self.select_window(*w);
+        }
         // A tray right-click hands focus over on release, after the click is confirmed.
         if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
             self.resume_tray_input(h);
@@ -1015,13 +1017,18 @@ impl App {
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
-                    // A quick press switches at once, without showing anything.
-                    self.after(Tick::Switcher, 90);
+                    // Without waiting: until it is there, a click lands in the program behind it.
+                    self.after(Tick::Switcher, 0);
+                    util::pressed(VK_LBUTTON);
                 }
                 self.choose(if back { -1 } else { 1 });
             }
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
+                // Letting go of Alt can overtake a click that is still on its way to us.
+                if self.panel() == Some(&What::Switcher) && !self.run.hands_off && util::pressed(VK_LBUTTON) {
+                    self.choose_pointed(util::cursor());
+                }
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch();
                 if let Some(h) = to {
@@ -1034,6 +1041,22 @@ impl App {
         let n = self.st.switch.len();
         if n > 0 {
             self.st.selected = (self.st.selected as isize + by).rem_euclid(n as isize) as usize;
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// Select the window whose picture is at this point of the desktop.
+    fn choose_pointed(&mut self, (x, y): (i32, i32)) {
+        let Some(n) = self.screens.iter().position(|s| (s.m.x..s.m.x + s.m.w).contains(&x) && (s.m.y..s.m.y + s.m.h).contains(&y)) else { return };
+        let s = &self.screens[n];
+        let (x, y) = s.point(x - s.m.x, y - s.m.y);
+        let Some((slot, Some(place))) = s.hit(&self.st, x, y) else { return };
+        if let Some(Act::Window(w)) = s.spot(slot, place).map(|(s, _)| &s.act) {
+            self.select_window(*w);
+        }
+    }
+    fn select_window(&mut self, w: isize) {
+        if let Some(i) = self.st.switch.iter().position(|x| *x == w).filter(|i| *i != self.st.selected) {
+            self.st.selected = i;
             self.dirty |= topic::VIEW;
         }
     }

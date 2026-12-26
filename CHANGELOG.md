@@ -21,8 +21,14 @@ A primeira versão, feita a partir do Smooth 0.5.
   Configurações → Barra.
 - O programa abre em português.
 
+### Mudou em relação ao Smooth 0.5
+
+- O Alt+Tab abre na hora e sem animação. A janela escolhida fica mais clara, no lugar da moldura azul que deslizava.
+- No Explorador, o destaque fica sempre embaixo do mouse, sem deslizar de um item para o outro.
+
 ### Corrigido em relação ao Smooth 0.5
 
+- No Alt+Tab, um clique rápido podia abrir outra janela, e não a clicada. Agora vale sempre a que recebeu o clique, mesmo soltando o Alt antes do mouse.
 - Depois de bloquear o PC com Win+L, o primeiro toque na tecla Windows abria o Iniciar do Windows. Agora abre o nosso.
 - Se o Iniciar ou a pesquisa do Windows aparecerem por outro caminho, como um gesto do touchpad ou um programa aberto como administrador, eles
   fecham e o nosso entra no lugar.

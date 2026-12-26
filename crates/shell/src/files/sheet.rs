@@ -294,9 +294,8 @@ impl Sheet {
 
     pub fn hover(&mut self, cx: &Cx, i: Option<usize>) -> Result<()> {
         let k = cx.k;
-        let time = cx.motion.content_in().mul_f32(0.6);
         let Some((r, q)) = i.and_then(|i| self.spot(i)).and_then(|s| Some((px(s.r, k), s.glow? * k))) else {
-            return self.hover.as_ref().map_or(Ok(()), |f| f.hide(time));
+            return self.hover.as_ref().map_or(Ok(()), |f| f.hide(Duration::ZERO));
         };
         let size = (self.area.w * k, self.total.max(self.area.h) * k);
         let fits = |f: &Frame| f.visual.Size().is_ok_and(|s| s.X >= size.0 && s.Y >= size.1);
@@ -308,10 +307,8 @@ impl Sheet {
             self.scroller.Children()?.InsertAtTop(&f.visual)?;
             self.hover = Some(f);
         }
-        let f = self.hover.as_ref().unwrap();
-        // Along a row or a column the highlight slides, across the page it does not.
-        let near = f.at().is_some_and(|a| (a.w - r.w).abs() < 1.0 && (a.cx() - r.cx()).abs().min((a.cy() - r.cy()).abs()) < 1.0 && (a.cx() - r.cx()).hypot(a.cy() - r.cy()) < r.w.max(r.h) * 1.6);
-        f.go(r, q, cx.motion.feedback().filter(|_| near), time)
+        // It is always where the pointer is: with many files, a highlight that slides or fades is one that lags behind.
+        self.hover.as_ref().unwrap().go(r, q, None, Duration::ZERO)
     }
     /// A place gives way under the finger and lights up from there. Returns the light and when it is out.
     pub fn press(&mut self, cx: &Cx, i: usize, at: Option<(f32, f32)>) -> Result<Option<(Visual, Duration)>> {

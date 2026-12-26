@@ -53,7 +53,8 @@ pub fn draw(ui: &mut Ui) {
         let r = rect(left + (i % cols) as f32 * w, a.y + (i / cols) as f32 * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
         if on {
-            ui.out.ring = Some((r, 16.0));
+            // Painted with the page, so it is where it belongs at once. A ring would glide there.
+            ui.p.fill(r, 16.0, c.text.alpha(0.16));
         }
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
